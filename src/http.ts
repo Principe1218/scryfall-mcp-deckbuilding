@@ -18,6 +18,7 @@ type SessionTransportRecord = {
   transport: StreamableHTTPServerTransport;
   lastAccessedAt: number;
   activeRequests: number;
+  owner?: string;
 };
 
 export type HttpServerConfig = {
@@ -27,6 +28,7 @@ export type HttpServerConfig = {
   healthPath: string;
   allowedOrigins: string[];
   authToken?: string;
+  requireGatewayOwner?: boolean;
   trustProxyTls: boolean;
   maxSessions: number;
   sessionIdleMs: number;
@@ -78,6 +80,7 @@ export function resolveHttpServerConfig(
       overrides.healthPath ?? parseEnvString(env.HTTP_HEALTH_PATH, DEFAULT_HEALTH_PATH, undefined, 1, 100),
     allowedOrigins: overrides.allowedOrigins ?? parseAllowedOrigins(env.HTTP_ALLOWED_ORIGINS),
     authToken: overrides.authToken ?? (env.HTTP_AUTH_TOKEN?.trim() || undefined),
+    requireGatewayOwner: overrides.requireGatewayOwner,
     trustProxyTls: overrides.trustProxyTls ?? parseEnvBoolean(env.HTTP_TRUST_PROXY_TLS, false),
     maxSessions:
       overrides.maxSessions ??
@@ -87,6 +90,10 @@ export function resolveHttpServerConfig(
       overrides.sessionCleanupIntervalMs ??
       EnvValidators.httpSessionCleanupIntervalMs(env.HTTP_SESSION_CLEANUP_INTERVAL_MS),
   };
+
+  if (config.requireGatewayOwner && !config.authToken) {
+    throw new Error("Gateway mode requires HTTP_AUTH_TOKEN");
+  }
 
   if (!isLoopbackHost(config.host) && !config.authToken) {
     throw new Error("HTTP_AUTH_TOKEN is required when HTTP_HOST is not loopback");
@@ -188,7 +195,8 @@ function sendJsonRpcError(
 
 async function createSessionTransport(
   appServer: ScryfallMCPServer,
-  sessionTransports: Map<string, SessionTransportRecord>
+  sessionTransports: Map<string, SessionTransportRecord>,
+  owner?: string
 ): Promise<StreamableHTTPServerTransport> {
   const sdkServer = createSdkServer(MCP_SERVER_INFO);
   await appServer.setupHandlers(sdkServer);
@@ -201,6 +209,7 @@ async function createSessionTransport(
         transport,
         lastAccessedAt: Date.now(),
         activeRequests: 0,
+        owner,
       });
     },
   });
@@ -258,6 +267,13 @@ async function handleMcpRequest(
   sessionTransports: Map<string, SessionTransportRecord>,
   pendingSessions: { value: number }
 ): Promise<void> {
+  const identity = config.requireGatewayOwner ? req.headers["x-mcp-owner"] : undefined;
+  const owner = typeof identity === "string" ? identity : undefined;
+  if (config.requireGatewayOwner && (!owner || !/^[a-f0-9]{64}$/.test(owner))) {
+    sendJsonRpcError(res, 403, "Forbidden");
+    return;
+  }
+
   if (req.method === "POST") {
     let parsedBody: unknown;
 
@@ -283,7 +299,7 @@ async function handleMcpRequest(
     const existingTransport =
       typeof sessionId === "string" ? sessionTransports.get(sessionId) : undefined;
 
-    if (typeof sessionId === "string" && !existingTransport) {
+    if (typeof sessionId === "string" && (!existingTransport || existingTransport.owner !== owner)) {
       sendJsonRpcError(res, 404, "Not Found: Session not found");
       return;
     }
@@ -320,7 +336,7 @@ async function handleMcpRequest(
 
     pendingSessions.value++;
     try {
-      const transport = await createSessionTransport(appServer, sessionTransports);
+      const transport = await createSessionTransport(appServer, sessionTransports, owner);
       await transport.handleRequest(req, res, parsedBody);
     } finally {
       pendingSessions.value--;
@@ -337,7 +353,7 @@ async function handleMcpRequest(
       return;
     }
 
-    if (!record) {
+    if (!record || record.owner !== owner) {
       sendJsonRpcError(res, 404, "Not Found: Session not found");
       return;
     }
@@ -444,8 +460,12 @@ export function createHttpAppServer(overrides: CreateHttpServerOverrides = {}): 
 }
 
 async function main() {
+  const gateway = process.argv.includes("--gateway-private");
   const runtime = createHttpAppServer(
-    process.argv.includes("--local")
+    gateway
+      ? { host: DEFAULT_HTTP_HOST, port: DEFAULT_HTTP_PORT, mcpPath: DEFAULT_MCP_PATH,
+          healthPath: DEFAULT_HEALTH_PATH, requireGatewayOwner: true, trustProxyTls: false }
+      : process.argv.includes("--local")
       ? { host: DEFAULT_HTTP_HOST, port: DEFAULT_HTTP_PORT }
       : {}
   );
@@ -483,6 +503,10 @@ async function main() {
 
   process.on("SIGINT", () => void shutdown("SIGINT"));
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  if (gateway && process.send) {
+    process.once("disconnect", () => void shutdown("disconnect"));
+    process.send("ready");
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

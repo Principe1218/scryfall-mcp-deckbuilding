@@ -69,6 +69,13 @@ npm run dev
 npm start
 ```
 
+### Northflank with WorkOS OAuth 2.1
+
+Follow the [Northflank deployment guide](NORTHFLANK.md) to run the Node.js 24
+gateway and the private Streamable HTTP server in one container. Use
+`Dockerfile.northflank` for this deployment. The default Dockerfile and stdio
+entrypoint remain available for tunnel deployments.
+
 ### Streamable HTTP
 
 Available as a separate entrypoint for local or explicitly controlled environments.
@@ -113,7 +120,7 @@ Keep the default listener local. A proxy can rewrite the host and strip forwardi
 
 Do **not** publish the unauthenticated local listener through a tunnel. Anyone able to reach it could start sessions and consume your Scryfall request budget. HTTPS alone leaves that access open.
 
-For remote testing, place an authenticating HTTPS gateway in front of the private listener. This server accepts a single static bearer token and does not implement an OAuth flow. Follow the [ChatGPT authentication guide](https://developers.openai.com/apps-sdk/build/auth) to authenticate and authorize callers at the gateway.
+For remote testing, place an authenticating HTTPS gateway in front of the private listener. The standalone HTTP listener accepts a single static bearer token and does not implement an OAuth flow. Follow the [ChatGPT authentication guide](https://developers.openai.com/apps-sdk/build/auth) to authenticate and authorize callers at the gateway.
 
 1. Set a private, randomly generated `HTTP_AUTH_TOKEN` on the server and set `HTTP_TRUST_PROXY_TLS=true` only after configuring TLS on the gateway. The flag records your assertion. It does not enable TLS.
 2. Keep the upstream port private. The gateway must reject unauthorized callers before forwarding, replace the upstream Authorization header with `Bearer <HTTP_AUTH_TOKEN>` only for authorized requests, and keep `/health` private. Keep that server token out of URLs, widgets, and client-facing code.

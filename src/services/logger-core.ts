@@ -3,7 +3,7 @@
  * Provides high-performance JSON logging with correlation IDs and contextual information
  */
 
-import pino from 'pino';
+import { pino } from 'pino';
 import { APP_VERSION } from '../version.js';
 import { MCPError } from '../types/mcp-errors.js';
 

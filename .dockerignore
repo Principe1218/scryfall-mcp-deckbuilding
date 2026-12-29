@@ -6,3 +6,10 @@ coverage
 .env.*
 !.env.example
 *.log
+
+.npmrc
+*.pem
+*.key
+*.p12
+*.crt
+.DS_Store

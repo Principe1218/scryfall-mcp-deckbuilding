@@ -1,0 +1,21 @@
+FROM node:24-bookworm-slim AS builder
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY tsconfig.json ./
+COPY src ./src
+RUN ./node_modules/.bin/tsc && npm prune --omit=dev
+
+FROM node:24-bookworm-slim
+# Stay on Bookworm and update installed runtime packages without removing any.
+RUN apt-get -o APT::Update::Error-Mode=any update \
+    && DEBIAN_FRONTEND=noninteractive apt-get -y --no-remove upgrade \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+ENV NODE_ENV=production GATEWAY_PORT=8080
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/dist ./dist
+COPY package.json mtgrules.txt ./
+USER node
+EXPOSE 8080
+CMD ["node", "dist/gateway.js"]
