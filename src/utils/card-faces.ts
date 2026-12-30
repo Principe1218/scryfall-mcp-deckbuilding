@@ -28,3 +28,10 @@ export function cardManaCost(card: ScryfallCard): string {
   if (['transform', 'flip', 'reversible_card'].includes(card.layout)) return faces[0]?.mana_cost ?? '';
   return faces.map(face => face.mana_cost).filter(Boolean).join(' // ');
 }
+
+// Only a modal back face can be chosen as a land drop (rule 712.9).
+export function hasModalLandBack(card: ScryfallCard): boolean {
+  if (card.layout !== 'modal_dfc') return false;
+  const back = card.card_faces?.[1]?.type_line || cardTypeLine(card).split(' // ')[1];
+  return back?.split(/—| - /, 1)[0].toLowerCase().split(/\s+/).includes('land') ?? false;
+}

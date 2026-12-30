@@ -7,7 +7,7 @@ import { ValidationError } from '../types/mcp-types.js';
 import { formatManaBaseResponse, manaAdvice } from './suggest-mana-base/formatter.js';
 import {
   calculateColorDistribution,
-  calculateLandCount,
+  planLands,
   generateLandRecommendations
 } from './suggest-mana-base/planner.js';
 import {
@@ -59,7 +59,11 @@ export class SuggestManaBaseTool {
         type: 'number',
         minimum: 0,
         maximum: 10,
-        description: 'Average converted mana cost of non-land cards'
+        description: 'Average mana value of nonlands. For Commander exclude the commander and use spell fronts.'
+      },
+      cheap_draw_ramp_count: {
+        type: 'integer', minimum: 0, maximum: 99,
+        description: 'For 100-card Commander with average_cmc, count mainboard draw/ramp spells costing ≤2 or one-mana cyclers once per copy.'
       },
       budget: {
         type: 'string',
@@ -159,7 +163,7 @@ export class SuggestManaBaseTool {
     });
 
     if (params.average_cmc !== undefined) {
-      if (typeof params.average_cmc !== 'number' || params.average_cmc < 0 || params.average_cmc > 10) {
+      if (typeof params.average_cmc !== 'number' || !Number.isFinite(params.average_cmc) || params.average_cmc < 0 || params.average_cmc > 10) {
         throw new ValidationError('Average CMC must be between 0 and 10');
       }
     }
@@ -184,6 +188,10 @@ export class SuggestManaBaseTool {
       format,
       strategy,
       average_cmc: params.average_cmc,
+      cheap_draw_ramp_count: params.cheap_draw_ramp_count === undefined ? undefined
+        : validateCount(params.cheap_draw_ramp_count, 'Cheap draw/ramp count', {
+          ...this.inputSchema.properties.cheap_draw_ramp_count, default: 0,
+        }),
       budget,
       color_intensity: params.color_intensity,
       special_requirements: this.validateRequirements(params.special_requirements)
@@ -194,10 +202,12 @@ export class SuggestManaBaseTool {
     try {
       const context = await commanderContext(this.scryfallClient, args, 'mana');
       const params = this.validateParams(context.args);
-      const landCount = calculateLandCount(params);
+      const estimate = planLands(params);
+      const landCount = estimate.land_count;
       const colorDistribution = calculateColorDistribution(params, landCount);
       const landRecommendations = generateLandRecommendations(params, colorDistribution);
       const advice = manaAdvice(params);
+      if (params.format === 'commander') advice.tips.unshift(estimate.explanation);
       const responseText = formatManaBaseResponse(
         params,
         landCount,
@@ -208,6 +218,7 @@ export class SuggestManaBaseTool {
 
       return {
         structuredContent: {
+          ...(params.format === 'commander' && { land_estimate: estimate }),
           land_count: landCount, color_distribution: colorDistribution, land_recommendations: landRecommendations,
           verification_query: advice.landQuery, recommendations: advice.tips,
           warnings: ['Land counts and cycles are estimates. Verify individual lands with search_cards.'],

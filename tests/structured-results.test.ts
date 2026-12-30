@@ -6,7 +6,7 @@ import type { ScryfallCard } from '../src/types/scryfall-api.js';
 
 const bolt = {
   id: 'bolt-en', oracle_id: 'bolt', name: 'Lightning Bolt', lang: 'en',
-  scryfall_uri: 'https://scryfall.com/card/m11/149/lightning-bolt', mana_cost: '{R}',
+  scryfall_uri: 'https://scryfall.com/card/m11/149/lightning-bolt', mana_cost: '{R}', cmc: 1,
   type_line: 'Instant', oracle_text: 'Lightning Bolt deals 3 damage to any target.',
   set_name: 'Magic 2011', set: 'm11', collector_number: '149', rarity: 'common',
   legalities: { modern: 'legal', standard: 'not_legal', brawl: 'legal' },
@@ -110,6 +110,12 @@ describe('structured tool results through the MCP SDK', () => {
       ['batch_card_analysis', { card_list: [bolt.name, bolt.name], format: 'modern', analysis_type: 'comprehensive' }, {
         pricing: { known_total: 1.66, priced: 2 }, legality: { modern: { legal: 2 } },
         composition: { color_symbols: { R: 2 } }, synergy: { types: { instant: 2 } },
+      }],
+      ['analyze_deck_composition', { format: 'commander', deck_list: 'Commander\nAdrix and Nev, Twincasters (SLD) 1544\nDeck\n99 Lightning Bolt' }, {
+        land_estimate: { method: 'karsten', land_count: 35, average_cmc: 1, dedicated_lands: 0 },
+      }],
+      ['suggest_mana_base', { format: 'commander', color_requirements: 'R', average_cmc: 1, cheap_draw_ramp_count: 0 }, {
+        land_count: 35, land_estimate: { method: 'karsten', cheap_draw_ramp_count: 0 },
       }],
       ['suggest_mana_base', { color_requirements: 'UR' }, {
         land_count: expect.any(Number), land_recommendations: { basics: expect.any(Array) }, verification_query: 't:land ci<=ur',

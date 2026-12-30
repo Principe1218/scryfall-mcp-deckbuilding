@@ -115,6 +115,10 @@ const row = recordOf({
   name: text, quantity: integer, set: text, printing: text, line: integer, tags: strings, annotations: strings,
 }, ['name', 'quantity', 'line', 'tags', 'annotations']);
 const rows = arrayOf(row);
+const commanderEstimate = recordOf({
+  method: { const: 'karsten' }, explanation: text, land_count: integer,
+  average_cmc: numeric, cheap_draw_ramp_count: integer, modal_land_credit: numeric,
+});
 const deckFields = {
   ...report, role_counts: counts, requested_cards: integer, total_cards: integer, mana_curve: counts,
   type_breakdown: counts, color_breakdown: counts, rarity_breakdown: counts,
@@ -127,7 +131,10 @@ const deckFields = {
   quotes: arrayOf(recordOf({ name: text, price: numeric, quantity: integer, evidence: text, specified: flag })),
   key_cards: arrayOf(recordOf({ name: text, reasons: strings })),
 };
-export const deckOutput = recordOf({ ...deckFields, format: text, strategy: text }, Object.keys(deckFields));
+export const deckOutput = recordOf({
+  ...deckFields, format: text, strategy: text,
+  land_estimate: recordOf({ ...commanderEstimate.properties, dedicated_lands: integer }),
+}, Object.keys(deckFields));
 
 const batchFields = {
   ...report, analysis_type: text, total_cards: integer,
@@ -152,7 +159,14 @@ const synergyFields = {
 export const synergyOutput = recordOf({ ...synergyFields, focus: deckCard }, Object.keys(synergyFields));
 
 const lands = arrayOf(recordOf({ name: text, count: integer, reason: text }));
-export const manaOutput = recordOf({
+const manaFields = {
   ...report, land_count: integer, color_distribution: counts, verification_query: text,
   land_recommendations: recordOf({ basics: lands, duals: lands, utility: lands, budget_alternatives: lands }),
-});
+};
+export const manaOutput = recordOf({
+  ...manaFields,
+  land_estimate: { anyOf: [
+    commanderEstimate,
+    recordOf({ method: { const: 'strategy' }, explanation: text, land_count: integer }),
+  ] },
+}, Object.keys(manaFields));

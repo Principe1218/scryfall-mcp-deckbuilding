@@ -1,3 +1,4 @@
+import { commanderLandEstimate } from './commander-lands.js';
 import {
   DualCyclePlan,
   LandRecommendation,
@@ -51,7 +52,25 @@ function distributeCycleCounts(
   return recommendations;
 }
 
-export function calculateLandCount(params: Pick<ManaBaseParams, 'deck_size' | 'strategy' | 'average_cmc' | 'format'>): number {
+type LandInputs = Pick<ManaBaseParams, 'deck_size' | 'strategy' | 'average_cmc' | 'format' | 'cheap_draw_ramp_count'>;
+
+export function planLands(params: LandInputs) {
+  const { format, deck_size, average_cmc, cheap_draw_ramp_count } = params;
+  if (format === 'commander' && deck_size === 100 && average_cmc !== undefined && cheap_draw_ramp_count !== undefined) {
+    return commanderLandEstimate(average_cmc, cheap_draw_ramp_count);
+  }
+  const land_count = strategyLandCount(params);
+  const explanation = format === 'commander'
+    ? 'Using the strategy estimate. The Commander formula requires 100 cards, average_cmc and cheap_draw_ramp_count.'
+    : 'Using the strategy estimate.';
+  return { method: 'strategy', land_count, explanation };
+}
+
+export function calculateLandCount(params: LandInputs): number {
+  return planLands(params).land_count;
+}
+
+function strategyLandCount(params: LandInputs): number {
   const { deck_size, strategy, average_cmc } = params;
 
   const baseRatios = {

@@ -1,3 +1,4 @@
+import { estimateFromDeck } from './suggest-mana-base/commander-lands.js';
 import { functionalRoles } from '../utils/card-roles.js';
 import { deckOutput } from '../types/tool-outputs.js';
 import { deckCard, fuzzyWarnings } from '../utils/deck-results.js';
@@ -10,7 +11,7 @@ import { Color, Rarity, ScryfallCard } from '../types/scryfall-api.js';
 import { normalizeLowercaseString } from '../utils/input-normalization.js';
 import { defaultDeckSize } from '../utils/deck-size.js';
 import { calculateLandCount } from './suggest-mana-base/planner.js';
-import { isFrontFaceLand, cardManaValue, cardTypeLine } from '../utils/card-faces.js';
+import { hasModalLandBack, isFrontFaceLand, cardManaValue, cardTypeLine } from '../utils/card-faces.js';
 import { formatPriceEvidence } from '../utils/formatters.js';
 import { DeckCardEntry, parseDeckList } from './deck-list.js';
 export { type DeckCardEntry, parseDeckListEntries } from './deck-list.js';
@@ -47,6 +48,7 @@ interface DeckCompositionAnalysis {
   manaCurve: Record<number, number>;
   typeBreakdown: Record<string, number>;
   playableLandSources: number;
+  landEstimate?: ReturnType<typeof estimateFromDeck>;
   colorBreakdown: Partial<Record<Color, number>>;
   rarityBreakdown: Partial<Record<Rarity, number>>;
   averageCMC: number;
@@ -81,13 +83,6 @@ const CARD_TYPE_LABELS = new Map([
 
 function faceTypeWords(typeLine: string): string[] {
   return typeLine.split(/—| - /, 1)[0].trim().toLowerCase().split(/\s+/);
-}
-
-// Only a modal back face can be chosen as a land drop (rule 712.9).
-function hasModalLandBack(card: ScryfallCard): boolean {
-  if (card.layout !== 'modal_dfc') return false;
-  const back = card.card_faces?.[1]?.type_line || cardTypeLine(card).split(' // ')[1];
-  return Boolean(back && faceTypeWords(back).includes('land'));
 }
 
 function deckEntryLabel(entry: DeckCardEntry): string {
@@ -226,7 +221,7 @@ export class AnalyzeDeckCompositionTool {
       }
 
       // Analyze composition
-      const analysis = this.analyzeComposition(deckEntries, cardData, params.strategy);
+      const analysis = this.analyzeComposition(deckEntries, cardData, params);
       
       // Generate recommendations
       const recommendationsOmitted = analysis.totalCards !== analysis.requestedCards;
@@ -354,7 +349,7 @@ export class AnalyzeDeckCompositionTool {
   /**
    * Analyze deck composition
    */
-  private analyzeComposition(deckEntries: DeckCardEntry[], cardData: Map<string, ScryfallCard>, strategy: string): DeckCompositionAnalysis {
+  private analyzeComposition(deckEntries: DeckCardEntry[], cardData: Map<string, ScryfallCard>, params: DeckAnalysisParams): DeckCompositionAnalysis {
     const analysis: DeckCompositionAnalysis = {
       roles: emptyRoleCounts(),
       requestedCards: deckEntries.reduce((sum, entry) => sum + entry.quantity, 0),
@@ -399,7 +394,10 @@ export class AnalyzeDeckCompositionTool {
       this.recordPrice(analysis, card, entry);
     }
     
-    analysis.keyCards = identifyKeyCards(resolved, strategy);
+    if (params.format === 'commander' && analysis.totalCards === 100 && analysis.requestedCards === 100) {
+      analysis.landEstimate = estimateFromDeck(resolved);
+    }
+    analysis.keyCards = identifyKeyCards(resolved, params.strategy);
     analysis.averageCMC = nonlandCount > 0 ? totalCMC / nonlandCount : 0;
     
     analysis.quotes.sort((a, b) => b.price - a.price);
@@ -635,6 +633,7 @@ function buildDeckReport(
   if (fetch.rateLimitError) warnings.push('Rate limit exceeded. Analysis is partial.');
   warnings.push(...diagnostics.map(d => 'Line ' + d.line + ': ' + d.message));
   return {
+    ...(analysis.landEstimate && { land_estimate: analysis.landEstimate }),
     cards, sections, diagnostics, warnings, unresolved, recommendations, role_counts: analysis.roles,
     format: params.format, strategy: params.strategy, recommendations_omitted: unresolved.length > 0,
     requested_cards: analysis.requestedCards, total_cards: analysis.totalCards, mana_curve: analysis.manaCurve,
@@ -676,6 +675,8 @@ function commanderAdvice(analysis: DeckCompositionAnalysis) {
   return [
     'Commander guidelines (estimated counts / typical range, adjust for strategy):',
     'Ramp ' + ramp + '/10–12, draw ' + draw + '/10–12, targeted removal ' + removal + '/8–10.',
-    'Board wipes ' + board_wipes + '/2–3, protection ' + protection + '/3–5, playable lands ' + analysis.playableLandSources + '/36–38.',
+    'Board wipes ' + board_wipes + '/2–3, protection ' + protection + '/3–5.',
+    analysis.landEstimate?.explanation ?? ('General guideline for playable lands ' + analysis.playableLandSources
+      + '/36–38. A tailored estimate needs 100 cards with one marked commander and known mainboard spell mana values.'),
   ];
 }

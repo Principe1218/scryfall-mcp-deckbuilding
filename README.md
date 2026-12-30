@@ -352,6 +352,16 @@ Pass an exact `commander` name or printing to `find_synergistic_cards`, `search_
 - `suggest_mana_base` infers colors and defaults to 100 cards for Commander. Pass `C` for colorless.
 - `analyze_deck_composition` with `format: "commander"` checks the active count against 100 including commanders. It reports estimated `role_counts` and Commander ranges for ramp, draw, targeted removal, wipes, protection and lands. Counts can overlap. These are starting points for a complete deck, not legality requirements.
 
+#### Commander land counts
+
+For a 100-card Commander plan, try `suggest_mana_base` with
+`{"format":"commander","color_requirements":"BR","strategy":"aggro","average_cmc":2.9,"cheap_draw_ramp_count":10}`.
+This gives 38 lands. Supply both numbers for the 99 cards outside the command zone. Count each qualifying nonland copy once, even if it provides both draw and ramp. Use zero if there are none. Omitting either number or using a different deck size keeps the strategy estimate.
+
+The optional `land_estimate` explains the calculation in both tools. The estimate adapts [Frank Karsten’s analysis](https://www.tcgplayer.com/content/article/How-Many-Lands-Do-You-Need-in-Your-Deck-An-Updated-Analysis/cd1c1a24-d439-4a8e-b369-b936edb0b38a/) using `31.42 + 3.13 × average nonland mana value − 0.28 × cheap draw/ramp count`. The planner assumes zero modal land credit. After any credit, the tools round to the nearest dedicated land and apply a 30–50 range as a guardrail for extreme inputs.
+
+With 100 resolved active cards, one marked commander and known mainboard spell mana values, `analyze_deck_composition` derives these inputs by quantity. Its estimate excludes the commander even though the overall deck average includes it. Oracle text heuristics look for draw, selection or acceleration at mana value two or less, plus one-mana cycling at any mana value. Conditional effects can be misclassified. Spell-front modal lands contribute their spell mana value and get 0.74 land credit at mythic rarity or 0.38 otherwise. Each still counts once in `playable_land_sources`. Other resolved Commander lists retain the general 36–38 guideline. Unresolved cards suppress recommendations.
+
 ## Claude Desktop Integration
 
 Add the built stdio entrypoint to your Claude Desktop configuration.

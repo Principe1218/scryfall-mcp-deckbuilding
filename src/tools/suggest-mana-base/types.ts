@@ -4,6 +4,7 @@ export interface SuggestManaBaseInput {
   format?: string;
   strategy?: string;
   average_cmc?: number;
+  cheap_draw_ramp_count?: number;
   budget?: string;
   color_intensity?: Record<string, number>;
   special_requirements?: string[];
@@ -15,6 +16,7 @@ export interface ManaBaseParams {
   format?: string;
   strategy: string;
   average_cmc?: number;
+  cheap_draw_ramp_count?: number;
   budget: string;
   color_intensity?: Record<string, number>;
   special_requirements: readonly string[];
