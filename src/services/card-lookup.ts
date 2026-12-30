@@ -50,6 +50,14 @@ export function priceObservation(card: ScryfallCard) {
   };
 }
 
+// Leave headroom for the deck analyzer's 10,000-copy limit.
+export function usdCents(card: ScryfallCard): number | undefined {
+  const usd = card.prices?.usd;
+  if (!usd || !/^\d+(?:\.\d{1,2})?$/.test(usd) || priceObservation(card).expired) return;
+  const cents = Math.round(Number(usd) * 100);
+  if (cents > 0 && Number.isSafeInteger(cents * 10_000)) return cents;
+}
+
 /** Use the same lookup mode and freshness policy for a named quote and its comparisons. */
 export async function resolveCardName(client: ScryfallClient, identifier: string, cacheType: CardCacheType,
   options: { allowFuzzy?: boolean; exactMiss?: boolean } = {}) {

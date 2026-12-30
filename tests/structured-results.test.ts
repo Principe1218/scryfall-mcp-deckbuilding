@@ -104,6 +104,7 @@ describe('structured tool results through the MCP SDK', () => {
     const { tools } = await client.listTools();
     const cases = [
       ['analyze_deck_composition', { deck_list: '2 Lightning Bolt (M11) 149 #Burn' }, {
+        pricing: { known_total: 1.66, specified_copies: 2, complete: true, swaps: [] },
         total_cards: 2, sections: { mainboard: [{ printing: 'm11/149', tags: ['Burn'] }] },
         cards: [{ id: bolt.id, quantity: 2, roles: expect.any(Array) }],
       }],

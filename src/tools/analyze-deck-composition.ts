@@ -5,7 +5,7 @@ import { deckOutput } from '../types/tool-outputs.js';
 import { deckCard, fuzzyWarnings } from '../utils/deck-results.js';
 import { identifyKeyCards } from './key-cards.js';
 import { ScryfallClient } from '../services/scryfall-client.js';
-import { isCardName, priceObservation } from '../services/card-lookup.js';
+import { budgetOptions, type BudgetOptions, deckBudget, type DeckBudget, formatBudget, swapLimit } from './deck-budget.js';
 import { currentRequestSignal } from '../services/request-context.js';
 import { RateLimitError, ValidationError } from '../types/mcp-types.js';
 import { Color, Rarity, ScryfallCard } from '../types/scryfall-api.js';
@@ -13,7 +13,6 @@ import { normalizeLowercaseString } from '../utils/input-normalization.js';
 import { defaultDeckSize } from '../utils/deck-size.js';
 import { calculateLandCount } from './suggest-mana-base/planner.js';
 import { hasModalLandBack, isFrontFaceLand, cardManaValue, cardTypeLine } from '../utils/card-faces.js';
-import { formatPriceEvidence } from '../utils/formatters.js';
 import { DeckCardEntry, matchesPrintingName, MAX_DECK_LIST_BYTES, parseDeckList } from './deck-list.js';
 export { type DeckCardEntry, parseDeckListEntries } from './deck-list.js';
 import {
@@ -22,27 +21,19 @@ import {
   formatFuzzyResolutions,
 } from './batch-card-analysis/fetcher.js';
 
-interface AnalyzeDeckCompositionInput {
+interface AnalyzeDeckCompositionInput extends BudgetOptions {
   deck_list: string;
   format?: string;
   strategy?: string;
 }
 
-interface DeckAnalysisParams {
+interface DeckAnalysisParams extends ReturnType<typeof budgetOptions> {
   deck_list: string;
   format?: string;
   strategy: string;
 }
 
-interface PriceEntry {
-  name: string;
-  price: number;
-  quantity: number;
-  evidence: string;
-  specified: boolean;
-}
-
-interface DeckCompositionAnalysis {
+interface DeckCompositionAnalysis extends DeckBudget {
   roles: ReturnType<typeof emptyRoleCounts>;
   requestedCards: number;
   totalCards: number;
@@ -54,8 +45,6 @@ interface DeckCompositionAnalysis {
   colorBreakdown: Partial<Record<Color, number>>;
   rarityBreakdown: Partial<Record<Rarity, number>>;
   averageCMC: number;
-  quotes: PriceEntry[];
-  unpriced: string[];
   keyCards: ReturnType<typeof identifyKeyCards>;
 }
 
@@ -98,7 +87,7 @@ function deckEntryLabel(entry: DeckCardEntry): string {
 export class AnalyzeDeckCompositionTool {
   readonly outputSchema = deckOutput;
   readonly name = 'analyze_deck_composition';
-  readonly description = 'Analyze deck composition, mana curve, card types, and provide balance recommendations';
+  readonly description = 'Analyze deck composition, mana, current nonfoil USD cost and optional budget swaps';
 
   readonly inputSchema = {
     type: 'object' as const,
@@ -113,6 +102,13 @@ export class AnalyzeDeckCompositionTool {
         enum: ['standard', 'modern', 'legacy', 'vintage', 'commander', 'pioneer', 'brawl', 'standardbrawl'],
         description: 'Format to analyze for (affects recommendations)'
       },
+      budget_usd: {
+        type: 'number', minimum: 0, description: 'Total nonfoil USD budget for commanders and mainboard. Supply format for swap suggestions.'
+      },
+      max_card_price: {
+        type: 'number', minimum: 0, description: 'Maximum nonfoil USD price per copy. Supply format for swap suggestions.'
+      },
+      swap_limit: swapLimit,
       strategy: {
         type: 'string',
         enum: ['aggro', 'midrange', 'control', 'combo', 'ramp', 'tribal', 'unknown'],
@@ -159,6 +155,7 @@ export class AnalyzeDeckCompositionTool {
     }
 
     return {
+      ...budgetOptions(params),
       deck_list: params.deck_list,
       format: typeof normalizedFormat === 'string' ? normalizedFormat : undefined,
       strategy
@@ -214,7 +211,7 @@ export class AnalyzeDeckCompositionTool {
       }
 
       // Analyze composition
-      const analysis = this.analyzeComposition(deckEntries, cardData, params);
+      const analysis = await this.analyzeComposition(deckEntries, cardData, params);
       
       // Generate recommendations
       const recommendationsOmitted = analysis.totalCards !== analysis.requestedCards;
@@ -326,23 +323,16 @@ export class AnalyzeDeckCompositionTool {
     analysis.rarityBreakdown[rarity] = (analysis.rarityBreakdown[rarity] || 0) + quantity;
   }
 
-  private recordPrice(analysis: DeckCompositionAnalysis, card: ScryfallCard, entry: DeckCardEntry): void {
-    const { quantity } = entry;
-    const price = card.prices?.usd ? Number(card.prices.usd) : Number.NaN;
-    const evidence = formatPriceEvidence(card);
-    if (Number.isFinite(price) && !priceObservation(card).expired) {
-      analysis.quotes.push({
-        name: card.name, quantity, price, evidence, specified: !!entry.printing || !isCardName(entry.name),
-      });
-    } else {
-      analysis.unpriced.push(card.name + (evidence ? ' (' + evidence + ')' : ''));
-    }
-  }
-
   /**
    * Analyze deck composition
    */
-  private analyzeComposition(deckEntries: DeckCardEntry[], cardData: Map<string, ScryfallCard>, params: DeckAnalysisParams): DeckCompositionAnalysis {
+  private async analyzeComposition(deckEntries: DeckCardEntry[], cardData: Map<string, ScryfallCard>, params: DeckAnalysisParams): Promise<DeckCompositionAnalysis> {
+    for (const { printing, name } of deckEntries) {
+      const card = printing && cardData.get(printing);
+      if (card && !matchesPrintingName(card, name)) {
+        throw new ValidationError(`Printing ${printing} is "${card.name}". Check the supplied name "${name}".`);
+      }
+    }
     const analysis: DeckCompositionAnalysis = {
       roles: emptyRoleCounts(),
       requestedCards: deckEntries.reduce((sum, entry) => sum + entry.quantity, 0),
@@ -353,8 +343,7 @@ export class AnalyzeDeckCompositionTool {
       colorBreakdown: {},
       rarityBreakdown: {},
       averageCMC: 0,
-      quotes: [],
-      unpriced: [],
+      ...await deckBudget(this.scryfallClient, deckEntries, cardData, params),
       keyCards: []
     };
 
@@ -366,10 +355,6 @@ export class AnalyzeDeckCompositionTool {
     for (const entry of deckEntries) {
       const card = cardData.get(entry.printing ?? entry.name);
       if (!card) continue;
-      if (entry.printing && !matchesPrintingName(card, entry.name)) {
-        throw new ValidationError(`Printing ${entry.printing} is "${card.name}". Check the supplied name "${entry.name}".`);
-      }
-
       const quantity = entry.quantity;
       analysis.totalCards += quantity;
       const cmc = cardManaValue(card);
@@ -384,7 +369,6 @@ export class AnalyzeDeckCompositionTool {
       resolved.push({ card, quantity, commander: entry.commander });
       this.recordCardDetails(analysis, card, quantity);
       countRoles(analysis.roles, card, quantity);
-      this.recordPrice(analysis, card, entry);
     }
     
     if (params.format === 'commander' && analysis.totalCards === analysis.requestedCards && analysis.totalCards <= 100) {
@@ -393,9 +377,7 @@ export class AnalyzeDeckCompositionTool {
     }
     analysis.keyCards = identifyKeyCards(resolved, params.strategy);
     analysis.averageCMC = nonlandCount > 0 ? totalCMC / nonlandCount : 0;
-    
-    analysis.quotes.sort((a, b) => b.price - a.price);
-    
+
     return analysis;
   }
 
@@ -575,7 +557,7 @@ export class AnalyzeDeckCompositionTool {
   }
 
   private formatPricesAndKeyCards(analysis: DeckCompositionAnalysis): string {
-    let response = '';
+    let response = formatBudget(analysis.pricing);
     const shown = analysis.quotes.filter((card, index) => card.specified || (index < 5 && card.price > 5));
     if (shown.length > 0) {
       response += '💰 **Requested printings and top prices over $5 (USD, nonfoil)**\n';
@@ -634,6 +616,7 @@ function buildDeckReport(
     requested_cards: analysis.requestedCards, total_cards: analysis.totalCards, mana_curve: analysis.manaCurve,
     type_breakdown: analysis.typeBreakdown, color_breakdown: analysis.colorBreakdown,
     rarity_breakdown: analysis.rarityBreakdown, playable_land_sources: analysis.playableLandSources,
+    pricing: analysis.pricing,
     average_cmc: analysis.averageCMC, quotes: analysis.quotes, unpriced: analysis.unpriced, key_cards: analysis.keyCards,
   };
 }

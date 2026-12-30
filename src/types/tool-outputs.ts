@@ -129,7 +129,22 @@ const commanderEstimate = recordOf({
   method: { const: 'karsten' }, explanation: text, land_count: integer,
   average_cmc: numeric, cheap_draw_ramp_count: integer, modal_land_credit: numeric,
 });
+const deckPricing = {
+  currency: { const: 'usd' }, known_total: { type: ['number', 'null'] }, complete: flag, priced: integer,
+  specified_copies: integer, estimated_copies: integer, unpriced: integer, unresolved: integer,
+  missing: arrayOf(recordOf({ name: text, quantity: integer, evidence: text, specified: flag })),
+  budget_status: { enum: ['not_requested', 'over', 'within', 'unknown'] },
+  over_budget_by: numeric, projected_over_budget_by: numeric,
+  over_cap: arrayOf(recordOf({ name: text, price: numeric, quantity: integer })),
+  savings_usd: numeric, projected_known_total: { type: ['number', 'null'] }, notes: strings,
+  swaps: arrayOf(recordOf({
+    from: text, from_usd: numeric, from_evidence: text, specified: flag,
+    to: text, to_usd: numeric, to_evidence: text, scryfall_uri: text,
+    quantity: integer, savings_usd: numeric, query: text, reason: text,
+  })),
+};
 const deckFields = {
+  pricing: recordOf({ ...deckPricing, budget_usd: numeric, max_card_price: numeric }, Object.keys(deckPricing)),
   ...report, role_counts: counts, requested_cards: integer, total_cards: integer, mana_curve: counts,
   type_breakdown: counts, color_breakdown: counts, rarity_breakdown: counts,
   playable_land_sources: integer, average_cmc: numeric, recommendations_omitted: flag,

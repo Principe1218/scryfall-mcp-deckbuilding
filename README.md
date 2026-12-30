@@ -401,6 +401,26 @@ The per-copy USD ceilings are $5 for `budget`, $15 for `moderate` (default) and 
 - Fixing favors direct mana abilities, untapped access and needed colors. Utility is inferred from Oracle text. Review life costs, entry conditions and other restrictions using the printing links. Fetches and conditional effects can be missed. Casting estimates still describe the submitted list.
 - `land_pricing` reports the searches, effective ceiling, quantity-weighted `known_usd` subtotal and `unfilled_slots`. Rows marked `unfilled` preserve the slot count when a suitable quote is missing. They have no price and are excluded from the subtotal.
 
+### Current deck cost and budget swaps
+
+`analyze_deck_composition` estimates the active deck's nonfoil USD cost. Quantities include commanders and mainboard copies. Inactive sections, shipping and tax are excluded. A set plus collector number selects a printing. Name-based lookups estimate the returned printing, which may have no quote. Finish annotations do not select foil or etched prices.
+
+```json
+{
+  "format": "commander",
+  "deck_list": "Commander\nJudith, the Scourge Diva\nDeck\nPhyrexian Arena (APC) 47\nDamnation\n2 Swamp",
+  "budget_usd": 25,
+  "max_card_price": 10,
+  "swap_limit": 3
+}
+```
+
+- `pricing.known_total` sums available quotes in cents and is `null` when none are available. `pricing.missing` lists resolved entries without a usable price. `pricing.unresolved` counts missing card copies. The existing top-level `unresolved` list identifies them. `complete` concerns price coverage of the submitted cards, independent of deck size or legality.
+- `budget_usd` applies to the active deck and `max_card_price` to each copy. Both accept non-negative amounts with up to two decimal places. `budget_status` applies to the total. Incomplete pricing can establish that a deck is over budget but cannot establish affordability. `over_cap` identifies known per-copy violations.
+- With a format and a known violation, the tool searches up to three entries, prioritizing per-copy violations and then extended cost. Set `swap_limit` from 0 to 5. Zero disables extra searches. Unresolved cards suppress swaps. A failed Scryfall search leaves the subtotal available.
+- Each search samples up to 175 cards. The tool prefers cheaper printings of the same card. Commanders, lands, variable X costs and cards without recognized roles only receive reprint suggestions. Other candidates must match the primary role, type and mana value within one, fit the format and avoid duplicates. Commander and Brawl use marked commander identities or fall back to the target's identity. Brawl also requires Arena availability.
+- `pricing.swaps` compares nonfoil USD quotes for the same quantity, including printing evidence and estimated savings. Check each role match for costs, restrictions and deck synergy. `projected_known_total` applies the suggested swaps only to priced copies. Unknown prices remain outstanding. The original list and analysis stay unchanged.
+
 ## Claude Desktop Integration
 
 Add the built stdio entrypoint to your Claude Desktop configuration.

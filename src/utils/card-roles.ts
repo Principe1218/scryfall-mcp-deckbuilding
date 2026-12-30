@@ -1,5 +1,5 @@
 import type { ScryfallCard } from '../types/scryfall-api.js';
-import { cardOracleText, isFrontFaceLand } from './card-faces.js';
+import { cardManaValue, cardOracleText, isFrontFaceLand } from './card-faces.js';
 
 // The search clause finds a broad pool. Check the actual text before assigning a role.
 // More specific effects come before incidental effects such as drawing a card.
@@ -51,4 +51,20 @@ export function removalTargets(card: ScryfallCard): Set<string> {
     if (!clause.includes('nonland')) targets.add('land');
   }
   return targets;
+}
+
+export function rankAlternatives(cards: ScryfallCard[], target: CardRole[], focus: ScryfallCard): ScryfallCard[] {
+  const mana = cardManaValue(focus);
+  const targets = target[0] === 'targeted removal' ? removalTargets(focus) : new Set<string>();
+  const ranked = cards.map(card => {
+    const matches = functionalRoles(card);
+    const compatible = !targets.size || [...removalTargets(card)].some(type => targets.has(type));
+    return {
+      card, primary: compatible && matches.includes(target[0]),
+      overlap: target.filter(role => matches.includes(role)).length,
+      distance: Math.abs(cardManaValue(card) - mana),
+    };
+  }).filter(item => item.primary);
+  ranked.sort((a, b) => b.overlap - a.overlap || a.distance - b.distance);
+  return ranked.map(item => item.card);
 }

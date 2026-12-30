@@ -1,4 +1,4 @@
-import { priceObservation } from '../../services/card-lookup.js';
+import { priceObservation, usdCents } from '../../services/card-lookup.js';
 import type { ScryfallClient } from '../../services/scryfall-client.js';
 import type { ScryfallCard } from '../../types/scryfall-api.js';
 import { ValidationError } from '../../types/mcp-types.js';
@@ -31,9 +31,8 @@ function eligible(card: ScryfallCard, identity: string, cap: number) {
   if (!isFrontFaceLand(card) || card.legalities?.commander !== 'legal' || !fitsIdentity(card, identity)) return false;
   if (!card.games?.includes('paper') || card.digital || card.oversized || card.nonfoil === false) return false;
   if (!card.set || !card.collector_number || !card.scryfall_uri?.startsWith('https://scryfall.com/card/')) return false;
-  const usd = card.prices?.usd;
-  if (!usd || !/^\d+(?:\.\d{1,2})?$/.test(usd) || priceObservation(card).expired) return false;
-  return Number.isFinite(Number(usd)) && Number(usd) > 0 && Number(usd) <= cap;
+  const cents = usdCents(card);
+  return cents !== undefined && cents / 100 <= cap;
 }
 
 function quoted(card: ScryfallCard, count: number, reason: string, produces: string[], tapped: boolean): LandRecommendation {
@@ -146,7 +145,7 @@ export async function nameLands(client: ScryfallClient | undefined, params: Mana
 }
 
 async function searchLands(client: ScryfallClient, identity: string, cap: number, basics: number, nonbasics: number) {
-  const base = `t:land ci<=${identity} f:commander game:paper usd>0 prefer:usd-low`
+  const base = `t:land ci<=${identity} f:commander game:paper is:nonfoil usd>0 prefer:usd-low`
     + (Number.isFinite(cap) ? ' usd<=' + cap : '');
   const queries: string[] = [];
   const cards: ScryfallCard[] = [];

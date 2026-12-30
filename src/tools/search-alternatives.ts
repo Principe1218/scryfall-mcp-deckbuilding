@@ -2,8 +2,8 @@ import { commanderContext, commanderInput, fitsIdentity, identityOf, normalizeCo
 import { alternativesOutput } from '../types/tool-outputs.js';
 import { deckCard } from '../utils/deck-results.js';
 import type { ToolResponse } from '../types/mcp-registry.js';
-import { functionalRoles, removalTargets, roles, type CardRole } from '../utils/card-roles.js';
-import { cardManaValue, cardTypeLine } from '../utils/card-faces.js';
+import { functionalRoles, rankAlternatives, roles, type CardRole } from '../utils/card-roles.js';
+import { cardManaValue, cardTypeLine, extractPrimaryCardType } from '../utils/card-faces.js';
 import { ScryfallClient } from '../services/scryfall-client.js';
 import { validateCount } from '../utils/validators.js';
 import { ValidationError, ScryfallAPIError } from '../types/mcp-types.js';
@@ -78,12 +78,6 @@ export class SearchAlternativesTool {
   };
 
   constructor(private readonly scryfallClient: ScryfallClient) {}
-
-  private extractPrimaryCardType(typeLine: string): string | null {
-    const normalized = typeLine.toLowerCase().split('—')[0];
-    const typePriority = ['creature', 'instant', 'sorcery', 'artifact', 'enchantment', 'planeswalker', 'land', 'battle'];
-    return typePriority.find(type => normalized.includes(type)) ?? null;
-  }
 
   /**
    * Validate parameters
@@ -314,7 +308,7 @@ export class SearchAlternativesTool {
     // Add coarse type and mana-value constraints if requested.
     if (params.preserve_function) {
       // Match primary type
-      const primaryType = this.extractPrimaryCardType(cardTypeLine(targetCard));
+      const primaryType = extractPrimaryCardType(cardTypeLine(targetCard));
       if (primaryType) {
         query += `t:${primaryType} `;
       }
@@ -383,22 +377,6 @@ function matchesPrice(
   if (direction === 'cheaper' && usd >= targetPrice) return false;
   if (direction === 'upgrade' && usd <= targetPrice) return false;
   return (maxPrice === undefined || usd <= maxPrice) && (minPrice === undefined || usd >= minPrice);
-}
-
-function rankAlternatives(cards: ScryfallCard[], target: CardRole[], focus: ScryfallCard): ScryfallCard[] {
-  const mana = cardManaValue(focus);
-  const targets = target[0] === 'targeted removal' ? removalTargets(focus) : new Set<string>();
-  const ranked = cards.map(card => {
-    const matches = functionalRoles(card);
-    const compatible = !targets.size || [...removalTargets(card)].some(type => targets.has(type));
-    return {
-      card, primary: compatible && matches.includes(target[0]),
-      overlap: target.filter(role => matches.includes(role)).length,
-      distance: Math.abs(cardManaValue(card) - mana),
-    };
-  }).filter(item => item.primary);
-  ranked.sort((a, b) => b.overlap - a.overlap || a.distance - b.distance);
-  return ranked.map(item => item.card);
 }
 
 function describeRoleMatch(preserve: boolean, primary: CardRole | undefined, examined: number): string {

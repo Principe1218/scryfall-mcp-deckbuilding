@@ -35,3 +35,9 @@ export function hasModalLandBack(card: ScryfallCard): boolean {
   const back = card.card_faces?.[1]?.type_line || cardTypeLine(card).split(' // ')[1];
   return back?.split(/—| - /, 1)[0].toLowerCase().split(/\s+/).includes('land') ?? false;
 }
+
+export const extractPrimaryCardType = (typeLine: string): string | null => {
+  const normalized = typeLine.toLowerCase().split('—')[0];
+  const typePriority = ['creature', 'instant', 'sorcery', 'artifact', 'enchantment', 'planeswalker', 'land', 'battle'];
+  return typePriority.find(type => normalized.includes(type)) ?? null;
+};
