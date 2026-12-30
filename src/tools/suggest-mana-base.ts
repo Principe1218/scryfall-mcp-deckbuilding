@@ -1,3 +1,4 @@
+import { collectionInputs, readCollection } from '../utils/collection.js';
 import { nameLands, validateLandOptions } from './suggest-mana-base/named-lands.js';
 import { MAX_DECK_LIST_BYTES } from './deck-list.js';
 import { manaDeck, validateManaList } from './suggest-mana-base/deck.js';
@@ -38,6 +39,7 @@ export class SuggestManaBaseTool {
   readonly inputSchema = {
     type: 'object' as const,
     properties: {
+      ...collectionInputs,
       commander: commanderInput,
       deck_list: {
         type: 'string', maxLength: MAX_DECK_LIST_BYTES,
@@ -223,8 +225,10 @@ export class SuggestManaBaseTool {
   }
 
   private async preparePlan(args: unknown) {
+    const inventory = readCollection(args);
     const context = await commanderContext(this.scryfallClient, args, 'mana');
     const input = this.validateParams(context.args);
+    if (inventory) enableCollectionLands(input);
     const deck = await manaDeck(this.scryfallClient, input.deck_list, context.card);
     if (!input.color_requirements && !deck?.identity) {
       throw new ValidationError('Mark the commander in deck_list or supply color_requirements.');
@@ -237,25 +241,22 @@ export class SuggestManaBaseTool {
     const params: ManaBaseParams = { ...input, color_requirements: colors };
     const estimate = deck?.estimate && params.average_cmc === undefined && params.cheap_draw_ramp_count === undefined
       ? deck.estimate : planLands(params);
-    return { params, deck, estimate };
+    return { params, deck, estimate, inventory };
   }
 
   async execute(args: unknown) {
     try {
-      const { params, deck, estimate } = await this.preparePlan(args);
+      const { params, deck, estimate, inventory } = await this.preparePlan(args);
       const landCount = estimate.land_count;
       const colorDistribution = deck
         ? allocateSources(params, landCount, deck.weights, deck.report.requirements)
         : calculateColorDistribution(params, landCount);
       const slots = generateLandRecommendations(params, colorDistribution);
-      const named = await nameLands(this.scryfallClient, params, colorDistribution, slots, deck?.report);
+      const named = await nameLands(this.scryfallClient, params, colorDistribution, slots, deck?.report, inventory);
       const landRecommendations = named?.recommendations ?? slots;
       const advice = manaAdvice(params);
-      if (named) {
-        const { max_price, known_usd, unfilled_slots } = named.pricing;
-        const cap = max_price === null ? 'no price ceiling' : '$' + max_price.toFixed(2) + ' maximum per land';
-        advice.tips.unshift(`Paper Commander replacement package, ${cap}. Known subtotal $${known_usd.toFixed(2)}. Unfilled slots: ${unfilled_slots}. Prices exclude shipping. Check restrictions and availability on Scryfall.`);
-      }
+      if (inventory) advice.tips.push(...inventory.notes);
+      if (named) advice.tips.unshift(landPricingTip(named.pricing));
       if (params.format === 'commander') advice.tips.unshift(estimate.explanation);
       if (deck) advice.tips.push(...sourceAdvice(params, deck.report, landCount));
       const responseText = formatManaBaseResponse(
@@ -273,7 +274,7 @@ export class SuggestManaBaseTool {
           ...(params.format === 'commander' && { land_estimate: estimate }),
           land_count: landCount, color_distribution: colorDistribution, land_recommendations: landRecommendations,
           verification_query: advice.landQuery, recommendations: advice.tips,
-          warnings: ['Land counts and cycles are estimates. Verify individual lands with search_cards.'],
+          warnings: [...inventory?.notes ?? [], 'Land counts and cycles are estimates. Verify individual lands with search_cards.'],
         },
         content: [{
           type: 'text',
@@ -301,4 +302,16 @@ export class SuggestManaBaseTool {
       };
     }
   }
+}
+
+function enableCollectionLands(input: SuggestManaBaseInput) {
+  if (input.format !== 'commander' || input.named_lands === false) {
+    throw new ValidationError('Collection matching requires named Commander lands.');
+  }
+  input.named_lands = true;
+}
+
+function landPricingTip({ max_price, known_usd, unfilled_slots }: NonNullable<Awaited<ReturnType<typeof nameLands>>>['pricing']) {
+  const cap = max_price === null ? 'no price ceiling' : '$' + max_price.toFixed(2) + ' maximum per land';
+  return `Paper Commander replacement package, ${cap}. Known subtotal $${known_usd.toFixed(2)}. Unfilled slots: ${unfilled_slots}. Prices exclude shipping. Check restrictions and availability on Scryfall.`;
 }

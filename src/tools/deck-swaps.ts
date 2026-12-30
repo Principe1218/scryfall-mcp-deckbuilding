@@ -1,3 +1,4 @@
+import type { Inventory } from '../utils/collection.js';
 import { CARD_ID, usdCents } from '../services/card-lookup.js';
 import type { ScryfallClient } from '../services/scryfall-client.js';
 import type { MagicFormat, ScryfallCard } from '../types/scryfall-api.js';
@@ -75,7 +76,7 @@ function comparable(card: ScryfallCard, format: MagicFormat, identity: string | 
 }
 
 export async function cheaperSwap(client: ScryfallClient, target: PricedEntry, format: MagicFormat,
-  leaders: ScryfallCard[], occupied: ScryfallCard[], maxPrice?: number) {
+  leaders: ScryfallCard[], occupied: ScryfallCard[], maxPrice?: number, inventory?: Inventory) {
   const { card, quantity, cents } = target;
   const limit = Math.min(cents - 1, Math.round((maxPrice ?? Infinity) * 100));
   if (limit < 1) return;
@@ -86,12 +87,14 @@ export async function cheaperSwap(client: ScryfallClient, target: PricedEntry, f
   const result = await client.searchCards({
     query, order: format === 'commander' ? 'edhrec' : 'usd', direction: 'asc', unique: 'cards', limit: 175,
   });
-  const candidates = result.data.filter(other => comparable(other, format, identity, limit));
+  const candidates = result.data.filter(other => comparable(other, format, identity, limit)
+    && (!inventory?.ownedOnly || inventory.available(other, isSameLogicalCard(card, other)) >= quantity));
   candidates.sort((a, b) => Number(a.prices.usd) - Number(b.prices.usd));
   const reprint = candidates.find(other => isSameLogicalCard(card, other) && other.id !== card.id
     && (other.set !== card.set || other.collector_number !== card.collector_number));
   const best = reprint ?? roleMatch(candidates, card, occupied, criteria);
   if (!best) return;
+  if (inventory?.ownedOnly) inventory.reserve(best, quantity, !!reprint);
   const price = usdCents(best);
   if (price === undefined) return;
   return {

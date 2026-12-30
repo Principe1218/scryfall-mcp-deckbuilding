@@ -71,6 +71,7 @@ function appendRecommendationGroup(
   response += `${heading}\n`;
   for (const recommendation of recommendations) {
     response += `• ${recommendation.count}x ${recommendation.name}\n`;
+    if (recommendation.owned_quantity !== undefined) response += '  Owned copies: ' + recommendation.owned_quantity + '\n';
     if (recommendation.usd !== undefined) {
       const { usd, set, collector_number, scryfall_uri, price_fetched_at } = recommendation;
       response += `  $${usd.toFixed(2)} each · [${set?.toUpperCase()} #${collector_number}](${scryfall_uri})`;

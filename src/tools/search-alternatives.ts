@@ -1,3 +1,4 @@
+import { collectionInputs, formatOwnership, readCollection, ownership, type Inventory } from '../utils/collection.js';
 import { commanderContext, commanderInput, fitsIdentity, identityOf, normalizeColorIdentity } from '../utils/commander.js';
 import { alternativesOutput } from '../types/tool-outputs.js';
 import { deckCard } from '../utils/deck-results.js';
@@ -35,6 +36,7 @@ export class SearchAlternativesTool {
   readonly inputSchema = {
     type: 'object' as const,
     properties: {
+      ...collectionInputs,
       commander: commanderInput,
       color_identity: { type: 'string', description: 'Allowed deck colors, e.g. BR, Rakdos or colorless. Commander defaults to target identity without a commander.' },
       target_card: {
@@ -83,6 +85,7 @@ export class SearchAlternativesTool {
    * Validate parameters
    */
   private validateParams(args: unknown): {
+    inventory?: Inventory;
     color_identity?: string;
     target_card: string;
     direction: string;
@@ -148,8 +151,10 @@ export class SearchAlternativesTool {
   async execute(args: unknown): Promise<ToolResponse> {
     try {
       // Validate parameters
+      const inventory = readCollection(args);
       const context = await commanderContext(this.scryfallClient, args, 'search');
       const params = this.validateParams(context.args);
+      params.inventory = inventory;
 
       const resolution = await this.resolveTarget(params.target_card);
       if (!resolution) {
@@ -222,20 +227,20 @@ export class SearchAlternativesTool {
     // Execute search
     const results = await this.scryfallClient.searchCards({
       query,
-      limit: primary ? Math.min(175, Math.max(30, params.limit * 3)) : params.limit,
+      limit: primary || params.inventory?.ownedOnly ? Math.min(175, Math.max(30, params.limit * 3)) : params.limit,
       order: this.getOrderForDirection(params.direction, params.format),
       unique: 'cards'
     });
 
     // Check the displayed printing against the same bounds as the query.
     const eligible = results.data.filter(card =>
-      fitsIdentity(card, params.color_identity) && !isSameLogicalCard(card, targetCard) &&
+      (!params.inventory || params.inventory.allows(card)) && fitsIdentity(card, params.color_identity) && !isSameLogicalCard(card, targetCard) &&
       matchesPrice(card, params.direction, targetPrice, minPrice, maxPrice));
     const alternatives = primary ? rankAlternatives(eligible, targetRoles, targetCard) : eligible;
     const filteredResults = {
       ...results,
-      total_cards: !primary && alternatives.length === results.data.length ? results.total_cards : alternatives.length,
-      has_more: !primary && results.has_more,
+      total_cards: !params.inventory?.ownedOnly && !primary && alternatives.length === results.data.length ? results.total_cards : alternatives.length,
+      has_more: !params.inventory?.ownedOnly && !primary && results.has_more,
       data: alternatives
     };
 
@@ -253,6 +258,7 @@ export class SearchAlternativesTool {
       responseText += 'Target price: USD ' + targetPrice.toFixed(2) + ' ' + formatPriceEvidence(targetCard) + '\n';
     }
     const evidence = describeRoleMatch(params.preserve_function, primary, sampled);
+    if (params.inventory) responseText += params.inventory.notes.join('\n') + '\n';
     responseText += evidence;
     responseText += '*Candidates are not verified functional replacements or upgrades. Compare targets, costs and restrictions.*\n\n';
 
@@ -266,8 +272,8 @@ export class SearchAlternativesTool {
       responseText += formatSearchResultsAsText(filteredResults, 1, params.limit, { allowPageNavigation: false });
     }
 
-    const cards = filteredResults.data.slice(0, params.limit).map(deckCard);
-    const warnings = ['Candidates are not verified functional replacements or upgrades.', ...filteredResults.warnings ?? []];
+    const cards = filteredResults.data.slice(0, params.limit).map(card => ({ ...deckCard(card), ...ownership(params.inventory, card) }));
+    const warnings = [...params.inventory?.notes ?? [], 'Candidates are not verified functional replacements or upgrades.', ...filteredResults.warnings ?? []];
     if (fuzzy) warnings.push('Fuzzy match: ' + params.target_card + ' -> ' + targetCard.name);
     return {
       structuredContent: {
@@ -277,7 +283,7 @@ export class SearchAlternativesTool {
       content: [
         {
           type: 'text',
-          text: responseText
+          text: responseText + formatOwnership(cards)
         }
       ]
     };

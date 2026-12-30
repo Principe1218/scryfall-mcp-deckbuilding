@@ -1,3 +1,5 @@
+import { collectionInputs, readCollection, type Inventory } from '../utils/collection.js';
+import { allocateCollection, formatCollection } from './deck-collection.js';
 import { assessDeck, formatAssessment } from './deck-assessment.js';
 import { analyzeSources, type SourceReport, sourceSummary } from './suggest-mana-base/sources.js';
 import { estimateFromDeck } from './suggest-mana-base/commander-lands.js';
@@ -29,6 +31,7 @@ interface AnalyzeDeckCompositionInput extends BudgetOptions {
 }
 
 interface DeckAnalysisParams extends ReturnType<typeof budgetOptions> {
+  inventory?: Inventory;
   deck_list: string;
   format?: string;
   strategy: string;
@@ -87,11 +90,12 @@ function deckEntryLabel(entry: DeckCardEntry): string {
 export class AnalyzeDeckCompositionTool {
   readonly outputSchema = deckOutput;
   readonly name = 'analyze_deck_composition';
-  readonly description = 'Analyze deck composition, strategy, strength, Commander brackets, mana, current nonfoil USD cost and optional budget swaps';
+  readonly description = 'Analyze deck composition, strategy, strength, Commander brackets, mana, collection gaps, current nonfoil USD cost and optional budget swaps';
 
   readonly inputSchema = {
     type: 'object' as const,
     properties: {
+      ...collectionInputs,
       deck_list: {
         type: 'string',
         maxLength: MAX_DECK_LIST_BYTES,
@@ -156,6 +160,7 @@ export class AnalyzeDeckCompositionTool {
 
     return {
       ...budgetOptions(params),
+      inventory: readCollection(args),
       deck_list: params.deck_list,
       format: typeof normalizedFormat === 'string' ? normalizedFormat : undefined,
       strategy
@@ -211,7 +216,9 @@ export class AnalyzeDeckCompositionTool {
       }
 
       // Analyze composition
-      const uncertain = parsed.diagnostics.length > 0 || fetchResult.fuzzyResolutions.length > 0;
+      const fuzzy = new Set(fetchResult.fuzzyResolutions.map(row => row.requestedName));
+      const collection = params.inventory && allocateCollection(params.inventory, deckEntries, cardData, fuzzy);
+      const uncertain = parsed.diagnostics.length > 0 || fuzzy.size > 0;
       const analysis = await this.analyzeComposition(deckEntries, cardData, params, uncertain);
       
       // Generate recommendations
@@ -233,10 +240,10 @@ export class AnalyzeDeckCompositionTool {
       });
       
       return {
-        structuredContent: report,
+        structuredContent: { ...report, ...(collection && { collection }) },
         content: [{
           type: 'text',
-          text: responseText + formatImportNotes(report)
+          text: responseText + (collection ? formatCollection(collection) : '') + formatImportNotes(report)
         }]
       };
 

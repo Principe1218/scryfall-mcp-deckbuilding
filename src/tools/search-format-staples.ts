@@ -1,3 +1,4 @@
+import { collectionInputs, formatOwnership, readCollection, ownership } from '../utils/collection.js';
 import { commanderContext, commanderInput, fitsIdentity, normalizeColorIdentity } from '../utils/commander.js';
 import { staplesOutput } from '../types/tool-outputs.js';
 import { deckCard } from '../utils/deck-results.js';
@@ -30,6 +31,7 @@ export class SearchFormatStaplesTool {
   readonly inputSchema = {
     type: 'object' as const,
     properties: {
+      ...collectionInputs,
       commander: commanderInput,
       format: {
         type: 'string',
@@ -165,6 +167,7 @@ export class SearchFormatStaplesTool {
   async execute(args: unknown) {
     try {
       // Validate parameters
+      const inventory = readCollection(args);
       const context = await commanderContext(this.scryfallClient, args, 'search');
       const params = this.validateParams(context.args);
 
@@ -174,29 +177,30 @@ export class SearchFormatStaplesTool {
       const ranked = params.tier !== 'fringe';
       const results = await this.scryfallClient.searchCards({
         query,
-        limit: ranked ? 175 : params.limit,
+        limit: ranked || inventory?.ownedOnly ? 175 : params.limit,
         ...searchOrder(params.format, params.tier),
       });
 
-      const eligible = eligibleStaples(results.data, params);
+      const eligible = eligibleStaples(results.data, params).filter(card => !inventory || inventory.allows(card));
       const data = ranked ? rankStaples(eligible, params.tier, params.role, params.format) : eligible;
       const evidence = describeTier(params.format, params.tier, results.data.length);
       const responseText = [
+        ...inventory?.notes ?? [],
         `**Heuristic candidate search:** ${evidence}; this is not tournament metagame data.`,
         '',
-        formatSearchResultsAsText({ ...results, data, total_cards: eligible.length === results.data.length ? results.total_cards : eligible.length }, 1, params.limit, { allowPageNavigation: false }),
+        formatSearchResultsAsText({ ...results, data, total_cards: !inventory?.ownedOnly && eligible.length === results.data.length ? results.total_cards : eligible.length }, 1, params.limit, { allowPageNavigation: false }),
       ].join('\n');
 
-      const cards = data.slice(0, params.limit).map(deckCard);
+      const cards = data.slice(0, params.limit).map(card => ({ ...deckCard(card), ...ownership(inventory, card) }));
       return {
         structuredContent: {
           cards, query, evidence, format: params.format, tier: params.tier, sampled: results.data.length,
-          recommendations: cards.map(card => card.name), warnings: ['Heuristic candidates only. No tournament data.', ...results.warnings ?? []],
+          recommendations: cards.map(card => card.name), warnings: [...inventory?.notes ?? [], 'Heuristic candidates only. No tournament data.', ...results.warnings ?? []],
         },
         content: [
           {
             type: 'text',
-            text: responseText
+            text: responseText + formatOwnership(cards)
           }
         ]
       };

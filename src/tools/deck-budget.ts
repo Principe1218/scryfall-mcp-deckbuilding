@@ -1,3 +1,4 @@
+import type { Inventory } from '../utils/collection.js';
 import { isCardName, usdCents } from '../services/card-lookup.js';
 import type { ScryfallClient } from '../services/scryfall-client.js';
 import { currentRequestSignal } from '../services/request-context.js';
@@ -58,7 +59,7 @@ function collectQuotes(entries: DeckCardEntry[], cards: Map<string, ScryfallCard
   return { priced, missing, unresolved };
 }
 
-type Options = ReturnType<typeof budgetOptions> & { format?: string };
+type Options = ReturnType<typeof budgetOptions> & { format?: string; inventory?: Inventory };
 
 function swapTargets(priced: PricedEntry[], options: Options, overBudget: boolean) {
   const exceeds = (row: PricedEntry) => row.cents / 100 > (options.max_card_price ?? Infinity);
@@ -82,7 +83,7 @@ async function findSwaps(client: ScryfallClient, targets: PricedEntry[], entries
   try {
     for (const target of targets) {
       if (excess <= 0 && target.cents / 100 <= (options.max_card_price ?? Infinity)) break;
-      const match = await cheaperSwap(client, target, options.format as MagicFormat, leaders, occupied, options.max_card_price);
+      const match = await cheaperSwap(client, target, options.format as MagicFormat, leaders, occupied, options.max_card_price, options.inventory);
       if (!match) {
         notes.push('No qualifying cheaper printing or role match found for ' + target.card.name + '.');
         continue;

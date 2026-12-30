@@ -1,3 +1,4 @@
+import type { Inventory } from '../../utils/collection.js';
 import { priceObservation, usdCents } from '../../services/card-lookup.js';
 import type { ScryfallClient } from '../../services/scryfall-client.js';
 import type { ScryfallCard } from '../../types/scryfall-api.js';
@@ -123,7 +124,7 @@ function nonbasicPool(cards: ScryfallCard[], colors: string) {
 }
 
 export async function nameLands(client: ScryfallClient | undefined, params: ManaBaseParams,
-  distribution: Record<string, number>, slots: ManaBaseRecommendations, report?: SourceReport) {
+  distribution: Record<string, number>, slots: ManaBaseRecommendations, report?: SourceReport, inventory?: Inventory) {
   const nonbasics = (distribution.dual ?? 0) + distribution.utility;
   if (params.format !== 'commander' || params.named_lands === false) return;
   const requested = params.named_lands || params.max_price !== undefined;
@@ -134,7 +135,9 @@ export async function nameLands(client: ScryfallClient | undefined, params: Mana
   const identity = params.color_requirements.toLowerCase();
   const colors = Object.keys(distribution).filter(key => key.length === 1).join('');
   const { cards, queries } = await searchLands(client, identity, cap, slots.basics.length, nonbasics);
-  const recommendations = fillSlots(cards, colors, distribution, slots, report);
+  const eligible = cards.filter(card => !inventory || inventory.allows(card));
+  const recommendations = fillSlots(eligible, colors, distribution, slots, report);
+  if (inventory) applyOwnership(recommendations, eligible, inventory);
   const rows = Object.values(recommendations).flat();
   const unfilledSlots = rows.reduce((sum, row) => sum + (row.unfilled ? row.count : 0), 0);
   const cents = rows.reduce((sum, row) => sum + Math.round((row.usd ?? 0) * 100) * row.count, 0);
@@ -171,4 +174,21 @@ function fillSlots(cards: ScryfallCard[], colors: string, distribution: Record<s
     utility: chooseNonbasics(pool, distribution.utility, true, coverage, targets),
     budget_alternatives: [],
   };
+}
+
+function applyOwnership(plan: ManaBaseRecommendations, cards: ScryfallCard[], inventory: Inventory) {
+  for (const group of [plan.basics, plan.duals, plan.utility]) {
+    const gaps: LandRecommendation[] = [];
+    for (const row of group) {
+      if (row.unfilled) continue;
+      const card = cards.find(candidate => candidate.name === row.name);
+      if (!card) continue;
+      row.owned_quantity = inventory.available(card);
+      if (inventory.ownedOnly && row.count > row.owned_quantity) {
+        gaps.push({ ...unfilled(row.name + ' slots', row.count - row.owned_quantity), reason: 'Insufficient owned copies.' });
+        row.count = row.owned_quantity;
+      }
+    }
+    group.push(...gaps);
+  }
 }

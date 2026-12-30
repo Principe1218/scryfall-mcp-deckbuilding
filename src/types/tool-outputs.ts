@@ -107,7 +107,7 @@ const recordOf = (properties: Record<string, object>, required = Object.keys(pro
   ({ type: 'object' as const, properties, required });
 
 const deckCard = recordOf({
-  ...printing, roles: strings, oracle_text: text, mana_value: numeric, mana_cost: text,
+  ...printing, owned_quantity: integer, roles: strings, oracle_text: text, mana_value: numeric, mana_cost: text,
   type_line: text, color_identity: strings, prices, price_fetched_at: text,
 }, ['name', 'roles', 'oracle_text', 'mana_value', 'type_line', 'color_identity']);
 const report = { warnings: strings, recommendations: strings };
@@ -173,7 +173,15 @@ const deckFields = {
   }),
   key_cards: arrayOf(recordOf({ name: text, reasons: strings })),
 };
+const collectionRow = recordOf({
+  name: text, printing: text, requested: integer, owned: integer, missing: integer,
+  unit_usd: { type: ['number', 'null'] }, subtotal_usd: { type: ['number', 'null'] }, evidence: text, scryfall_uri: text,
+}, ['name', 'requested', 'owned', 'missing', 'unit_usd', 'subtotal_usd', 'evidence']);
 export const deckOutput = recordOf({
+  collection: recordOf({
+    owned: integer, missing: integer, unresolved: integer, unpriced: integer, complete: flag, owned_only: flag,
+    known_usd: { type: ['number', 'null'] }, items: arrayOf(collectionRow), purchases: arrayOf(collectionRow), notes: strings,
+  }),
   ...deckFields, format: text, strategy: text, commander_bracket: commanderBracket,
   mana_sources: manaSources,
   land_estimate: recordOf({ ...commanderEstimate.properties, dedicated_lands: integer }),
@@ -202,7 +210,7 @@ const synergyFields = {
 export const synergyOutput = recordOf({ ...synergyFields, focus: deckCard }, Object.keys(synergyFields));
 
 const lands = arrayOf(recordOf({
-  name: text, count: integer, reason: text, unfilled: flag, usd: numeric, set: text, collector_number: text,
+  name: text, count: integer, owned_quantity: integer, reason: text, unfilled: flag, usd: numeric, set: text, collector_number: text,
   scryfall_uri: text, price_fetched_at: text, produces: strings, tapped: flag,
 }, ['name', 'count', 'reason']));
 const manaFields = {

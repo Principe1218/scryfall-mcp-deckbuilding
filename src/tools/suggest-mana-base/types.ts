@@ -28,6 +28,7 @@ export interface ManaBaseParams {
 }
 
 export interface LandRecommendation {
+  owned_quantity?: number;
   name: string;
   count: number;
   reason: string;

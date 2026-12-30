@@ -111,6 +111,13 @@ describe('structured tool results through the MCP SDK', () => {
         total_cards: 2, sections: { mainboard: [{ printing: 'm11/149', tags: ['Burn'] }] },
         cards: [{ id: bolt.id, quantity: 2, roles: expect.any(Array) }],
       }],
+      ['analyze_deck_composition', { deck_list: '3 Lightning Bolt (M11) 149',
+        collection_csv: 'Count,Name,Edition,Collector Number\n1,Lightning Bolt,M11,149' }, {
+        collection: { owned: 1, missing: 2, known_usd: 1.66, purchases: [{ name: bolt.name, missing: 2, printing: 'm11/149' }] },
+      }],
+      ['search_format_staples', { format: 'modern', limit: 1, owned_only: true, collection_csv: 'Name,Quantity\nLightning Bolt,2' }, {
+        cards: [{ name: bolt.name, owned_quantity: 2 }], recommendations: [bolt.name],
+      }],
       ['batch_card_analysis', { card_list: [bolt.name, bolt.name], format: 'modern', analysis_type: 'comprehensive' }, {
         pricing: { known_total: 1.66, priced: 2 }, legality: { modern: { legal: 2 } },
         composition: { color_symbols: { R: 2 } }, synergy: { types: { instant: 2 } },

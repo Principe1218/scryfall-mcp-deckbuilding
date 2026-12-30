@@ -430,6 +430,28 @@ The local snapshot follows [Wizards’ December 14, 2026 update](https://magic.w
 
 Known two-card pairs and signals of multiple extra turns suggest at least bracket 4. The tool checks six curated pairs and links matches to [Commander Spellbook](https://commanderspellbook.com/). It uses card names and Oracle wording locally. Conditional effects, recurred turns and unlisted combos can change the assessment. Review the evidence and check for guidance updates before relying on the snapshot.
 
+### Collection matching and purchase lists
+
+Pass a ManaBox or Moxfield collection export as UTF-8 `collection_csv` text. For privacy, use local stdio and strip columns you do not need. The MCP client and server receive the input, including over HTTP. The server keeps inventory in memory for one call and does not store the CSV or send it to Scryfall. Normal deck, commander and search lookups still use Scryfall.
+
+```json
+{
+  "deck_list": "3 Phyrexian Arena (APC) 47\n2 Swamp",
+  "format": "modern",
+  "collection_csv": "Count,Name,Edition,Collector Number\n1,Phyrexian Arena,APC,47\n2,Swamp,DMU,279"
+}
+```
+
+In this `analyze_deck_composition` example, the purchase list needs two more copies of the requested Phyrexian Arena printing. Any printing of Swamp counts for a name-only request.
+
+- Include `Name` and either ManaBox `Quantity` or Moxfield `Count`. For printing matches include `Set code` or `Edition` plus `Collector number`. Column order and capitalization are flexible. Use comma delimiters and quote names containing commas, doubling embedded quotes.
+- Export owned cards only. The importer sums duplicate rows and ignores trade counts, purchase prices, finishes and conditions. It skips marked proxies and, when `Binder Type` is present, nonempty types other than binder or collection. Blank types count. A file without those columns cannot distinguish wishlists or proxies.
+- Limits are 2 MiB of CSV, 25,000 data rows, 64 columns and 0–1,000,000 copies per row. The HTTP limit applies to the entire JSON request and defaults to 1 MiB. For large exports remove unused columns or pass the relevant subset.
+- `collection.items` covers resolved active deck entries. Explicit printings reserve matching stock first. Name-only entries use remaining copies across editions. Names match case-insensitively, including the front name of a double-faced card. Use English names for reliable matching. Fuzzy and unresolved copies are reported separately.
+- `collection.purchases` lists only missing copies with per-copy and extended nonfoil USD estimates and printing evidence. `known_usd` excludes unknown quotes. It is zero for a fully owned list and null if no missing cost can be priced. Check `complete` before relying on the subtotal. The budget and swaps still measure the full submitted deck value.
+- `search_format_staples`, `search_alternatives`, `find_synergistic_cards` and named Commander lands in `suggest_mana_base` show `owned_quantity` by name. Set `owned_only: true` to filter sampled candidates before ranking and display. An empty result can mean the sample missed an owned card. Existing legality, identity and price constraints still apply.
+- With `owned_only`, a Commander land package uses up to the available basic copies and leaves gaps unfilled. It represents a replacement package. In deck analysis, only budget swaps with enough spare inventory qualify, and cheaper reprints require the suggested edition. The submitted deck and its purchase list remain intact.
+
 ### Current deck cost and budget swaps
 
 `analyze_deck_composition` estimates the active deck's nonfoil USD cost. Quantities include commanders and mainboard copies. Inactive sections, shipping and tax are excluded. A set plus collector number selects a printing. Name-based lookups estimate the returned printing, which may have no quote. Finish annotations do not select foil or etched prices.

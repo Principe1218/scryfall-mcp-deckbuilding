@@ -1,3 +1,4 @@
+import { collectionInputs, formatOwnership, readCollection, ownership, type Inventory } from '../utils/collection.js';
 import { commanderContext, commanderInput, fitsIdentity } from '../utils/commander.js';
 import { cardOracleText } from '../utils/card-faces.js';
 import { synergyOutput } from '../types/tool-outputs.js';
@@ -31,6 +32,7 @@ const MAX_PRIMARY_QUERY_CANDIDATES = 15;
 const MAX_FALLBACK_QUERY_CANDIDATES = 6;
 
 interface ValidatedSynergyParams {
+  inventory?: Inventory;
   focus_card: string;
   synergy_type?: string;
   format?: MagicFormat;
@@ -53,6 +55,7 @@ export class FindSynergisticCardsTool {
   readonly inputSchema = {
     type: 'object' as const,
     properties: {
+      ...collectionInputs,
       commander: commanderInput,
       focus_card: {
         type: 'string',
@@ -169,8 +172,10 @@ export class FindSynergisticCardsTool {
   async execute(args: unknown) {
     try {
       // Validate parameters
+      const inventory = readCollection(args);
       const context = await commanderContext(this.scryfallClient, args, 'synergy');
       const params = this.validateParams(context.args);
+      params.inventory = inventory;
 
       const focusCard = context.card?.name === params.focus_card ? context.card : await this.resolveFocus(params.focus_card);
       return await this.searchCandidates(params, focusCard);
@@ -231,7 +236,8 @@ export class FindSynergisticCardsTool {
       failedSearches += fallbackSearch.failedSearches;
     }
 
-    const finalResults = rankMatches(allResults, focusCard, params);
+    const eligible = allResults.filter(card => !params.inventory || params.inventory.allows(card));
+    const finalResults = rankMatches(eligible, focusCard, params);
 
     return this.formatResponse(params, focusCard, finalResults, queryCount, failedSearches, filteredPrintings);
   }
@@ -247,6 +253,7 @@ export class FindSynergisticCardsTool {
       responseText += ` (${params.synergy_type} synergy)`;
     }
     responseText += ':\n\n';
+    if (params.inventory) responseText += params.inventory.notes.join('\n') + '\n\n';
 
     if (params.synergy_type === 'combo') {
       responseText += 'Unverified combo candidates only. A match does not establish a complete or infinite loop.\n\n';
@@ -289,7 +296,7 @@ export class FindSynergisticCardsTool {
       content: [
         {
           type: 'text',
-          text: responseText
+          text: responseText + formatOwnership(structuredContent.cards)
         }
       ]
     };
@@ -340,7 +347,7 @@ export class FindSynergisticCardsTool {
         );
         const results = await this.scryfallClient.searchCards({
           query: candidate.query,
-          limit: perQueryLimit,
+          limit: params.inventory?.ownedOnly ? Math.max(30, perQueryLimit) : perQueryLimit,
           order: params.format === 'commander' ? 'edhrec' : 'released'
         });
 
@@ -437,10 +444,10 @@ function synergyReport(
 ) {
   const focusText = focus ? cardOracleText(focus).toLowerCase() : '';
   const cards = Object.values(groupByLayer(results)).flat().map(card => ({
-    ...deckCard(card), layer: card._synergy_layer ?? 'thematic', query: card._synergy_query,
+    ...deckCard(card), ...ownership(params.inventory, card), layer: card._synergy_layer ?? 'thematic', query: card._synergy_query,
     evidence: generateSynergyExplanation(card, focusText, cardOracleText(card).toLowerCase()),
   }));
-  const warnings: string[] = [];
+  const warnings: string[] = [...params.inventory?.notes ?? []];
   if (params.synergy_type === 'combo') warnings.push('Unverified combo candidates only. No loop has been established.');
   if (!queries) warnings.push('No supported search pattern. No search was run.');
   if (failed) warnings.push('Some searches failed. Results are partial.');
