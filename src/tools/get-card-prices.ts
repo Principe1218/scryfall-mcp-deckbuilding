@@ -80,11 +80,6 @@ export class GetCardPricesTool {
         type: 'boolean',
         description: 'Include lower- and higher-priced same-type, same-mana-value candidates; not verified upgrades',
         default: false
-      },
-      include_history: {
-        type: 'boolean',
-        description: 'Include price trend data (not implemented in Scryfall API)',
-        default: false
       }
     },
     required: ['card_identifier']
@@ -151,9 +146,6 @@ export class GetCardPricesTool {
       if (params.format_context) text += formatLegality(card, params.format_context);
       if (params.include_alternatives) {
         text += await this.getAlternatives(card, params.currency, params.format_context);
-      }
-      if (params.include_history) {
-        text += '\n\nNote: Price history is not available through the Scryfall API.';
       }
 
       return {

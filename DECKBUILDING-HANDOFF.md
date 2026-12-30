@@ -22,7 +22,7 @@ Start with [AGENTS.md](AGENTS.md), [REPOSITORY.md](REPOSITORY.md) and the applic
 
 ## Remaining roadmap
 
-The order below is proposed. Historical pricing is explicitly deferred.
+The order below is proposed.
 
 | Order | Phase | Scope | Complexity |
 | --- | --- | --- | --- |
@@ -32,9 +32,6 @@ The order below is proposed. Historical pricing is explicitly deferred.
 | 4 | P2D | Infer archetype and provide explainable deck scores and Commander Bracket estimates | Large |
 | 5 | P3A | Collection-aware recommendations from ManaBox or Moxfield CSV | Large |
 | 6 | P3A | Optional official rulings alongside card lookup | Small–medium |
-| Deferred | P3B | Historical prices | Large |
-
-**Historical pricing decision.** Keep `get_card_prices.include_history` transparent about unavailable history. Moxfield and/or Card Kingdom are theoretical options. No provider has been selected or integrated. Revisit only after confirming authorized access, reuse terms, actual historical coverage and reliable printing/finish matching. Current-price budgeting can proceed independently.
 
 ## P2B starting point
 
@@ -82,4 +79,4 @@ The build compiles and runs Vitest. HTTP integration tests need localhost listen
 
 ## Suggested next prompt
 
-> Read DECKBUILDING-HANDOFF.md and the repository guidance. Start P2B with the Commander land-count estimator and its regression tests. Explain the assumptions in both text and structured results, preserve existing non-Commander behavior, and keep historical pricing deferred.
+> Read DECKBUILDING-HANDOFF.md and the repository guidance. Start P2B with the Commander land-count estimator and its regression tests. Explain the assumptions in both text and structured results and preserve existing non-Commander behavior.

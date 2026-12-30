@@ -76,7 +76,6 @@ export const GetCardPricesParamsSchema = z.object({
   currency: normalizedEnum(["usd", "eur", "tix"]).optional().default("usd"),
   format_context: normalizedEnum(["standard", "modern", "legacy", "vintage", "commander", "pioneer"]).optional(),
   include_alternatives: z.boolean().optional().default(false),
-  include_history: z.boolean().optional().default(false),
 });
 
 export const RandomCardParamsSchema = z.object({

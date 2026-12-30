@@ -1056,6 +1056,12 @@ describe('MCP Tools', () => {
       tool = new GetCardPricesTool(mockScryfallClient);
     });
 
+    it('advertises only current quote and comparison inputs', () => {
+      expect(new Set(Object.keys(tool.inputSchema.properties))).toEqual(new Set([
+        'card_identifier', 'currency', 'format_context', 'include_alternatives'
+      ]));
+    });
+
     it('should normalize currency and format context inputs', async () => {
       mockScryfallClient.getCard.mockResolvedValue({
         id: 'test-id',
