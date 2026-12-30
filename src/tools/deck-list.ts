@@ -1,3 +1,4 @@
+import type { ScryfallCard } from '../types/scryfall-api.js';
 import { SET_CODE } from '../utils/card-identity.js';
 import { ValidationError } from '../types/mcp-types.js';
 
@@ -163,4 +164,14 @@ export function parseDeckList(deckList: string) {
 
 export function parseDeckListEntries(deckList: string) {
   return parseDeckList(deckList).entries;
+}
+
+export const MAX_DECK_LIST_BYTES = 64 * 1024;
+
+export function matchesPrintingName(card: ScryfallCard, name: string): boolean {
+  const normalize = (value: string) => value.toLowerCase().replaceAll('’', "'")
+    .split(/\/{2,}/).map(face => face.trim()).join(' // ');
+  const expected = normalize(name);
+  return [card, ...card.card_faces ?? []].some(face =>
+    normalize(face.name) === expected || (face.printed_name && normalize(face.printed_name) === expected));
 }

@@ -115,6 +115,16 @@ const row = recordOf({
   name: text, quantity: integer, set: text, printing: text, line: integer, tags: strings, annotations: strings,
 }, ['name', 'quantity', 'line', 'tags', 'annotations']);
 const rows = arrayOf(row);
+const manaSources = recordOf({
+  library_size: integer, listed: integer, land_slots: integer, tapped_slots: integer,
+  pip_counts: { type: 'object', additionalProperties: numeric }, omitted_spells: integer,
+  requirements: arrayOf(recordOf({
+    colors: text, pips: integer, turn: integer, cost: text, sources: integer, untapped: integer,
+    target: integer, shortfall: integer,
+  })),
+  trials: integer, casting: arrayOf(recordOf({ cost: text, turn: integer, probability: numeric })),
+  assumptions: strings,
+});
 const commanderEstimate = recordOf({
   method: { const: 'karsten' }, explanation: text, land_count: integer,
   average_cmc: numeric, cheap_draw_ramp_count: integer, modal_land_credit: numeric,
@@ -133,6 +143,7 @@ const deckFields = {
 };
 export const deckOutput = recordOf({
   ...deckFields, format: text, strategy: text,
+  mana_sources: manaSources,
   land_estimate: recordOf({ ...commanderEstimate.properties, dedicated_lands: integer }),
 }, Object.keys(deckFields));
 
@@ -165,6 +176,7 @@ const manaFields = {
 };
 export const manaOutput = recordOf({
   ...manaFields,
+  mana_sources: manaSources,
   land_estimate: { anyOf: [
     commanderEstimate,
     recordOf({ method: { const: 'strategy' }, explanation: text, land_count: integer }),

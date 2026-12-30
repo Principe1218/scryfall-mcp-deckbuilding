@@ -1,5 +1,6 @@
 export interface SuggestManaBaseInput {
-  color_requirements: string;
+  color_requirements?: string;
+  deck_list?: string;
   deck_size?: number;
   format?: string;
   strategy?: string;

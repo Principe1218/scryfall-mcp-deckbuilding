@@ -362,6 +362,24 @@ The optional `land_estimate` explains the calculation in both tools. The estimat
 
 With 100 resolved active cards, one marked commander and known mainboard spell mana values, `analyze_deck_composition` derives these inputs by quantity. Its estimate excludes the commander even though the overall deck average includes it. Oracle text heuristics look for draw, selection or acceleration at mana value two or less, plus one-mana cycling at any mana value. Conditional effects can be misclassified. Spell-front modal lands contribute their spell mana value and get 0.74 land credit at mythic rarity or 0.38 otherwise. Each still counts once in `playable_land_sources`. Other resolved Commander lists retain the general 36–38 guideline. Unresolved cards suppress recommendations.
 
+#### Commander mana sources and casting consistency
+
+Pass a `deck_list` to `suggest_mana_base` to plan from actual costs. The list defaults to Commander and accepts the same text exports as deck analysis. Mark the commander or partners, supply a single `commander`, or provide `color_requirements`. The planner uses exact lookups and stops if an active card cannot be resolved. Inactive sections are excluded.
+
+```json
+{
+  "deck_list": "Commander\nJudith, the Scourge Diva\nDeck\nDark Ritual\nSign in Blood\nLightning Bolt\nCommand Tower\nSwamp\nMountain"
+}
+```
+
+Both the planner and `analyze_deck_composition` with `format: "commander"` return `mana_sources` for resolved lists that fit the library. The figures describe the submitted cards, before any suggested changes.
+
+- **Demand** includes commander costs and weights mainboard spells by quantity. A hybrid symbol splits its weight evenly. Explicit `{C}` needs a colorless source. Generic mana can come from any modeled source.
+- **Allocation** weights each pip by `1 + 1/turn` and converts basics to flexible slots where needed. Choose fixing that covers the indicated groups and untapped requirements. Providing `color_intensity` replaces automatic allocation, with omitted colors weighted at 5. Supplying either land-count input selects the manual land-count path described above.
+- **Source targets** use the smallest count giving at least a 90% chance of drawing the required sources in seven cards plus one draw per turn. This is a planning threshold. Each group shows its most demanding cost, with turn-one untapped needs shown separately. A dual counts toward both colors and once toward their union. Targets can exceed available slots.
+- **Casting** uses 4,096 reproducible simulated draws for complete libraries of 99 cards or 98 with partners. Each probability estimates whether the lands can pay the full printed front cost on curve, assuming the spell is available. A land pays one mana, and a tapped land must be played before the casting turn. The model assumes optimal sequencing and ignores mulligans, ramp, fetching, spending restrictions and alternate costs. It treats spell/land modal cards as available lands and conditional tapped lands as tapped.
+- The casting model covers turns 1–7, generic costs, ordinary colored and colorless symbols, and two-color hybrid symbols. Later fixed costs still contribute pip weights. Missing costs, variable costs, snow, Phyrexian and two-brid symbols are skipped. Partial lists show demand and source counts without casting probabilities.
+
 ## Claude Desktop Integration
 
 Add the built stdio entrypoint to your Claude Desktop configuration.

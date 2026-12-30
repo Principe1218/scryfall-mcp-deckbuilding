@@ -183,6 +183,7 @@ export function generateLandRecommendations(
   const { format, budget, color_requirements, special_requirements } = params;
   const colors = [...new Set(color_requirements.split(''))];
 
+  if (Object.hasOwn(colorDistribution, 'C') && !colors.includes('C')) colors.push('C');
   const recommendations: ManaBaseRecommendations = {
     basics: [],
     duals: [],
@@ -231,4 +232,36 @@ export function generateLandRecommendations(
   }
 
   return recommendations;
+}
+
+// Replace off-color basics with flexible slots until each source target
+// is feasible. The slots still need actual lands with the right color coverage.
+export function allocateSources(params: ManaBaseParams, count: number, weights: Record<string, number>,
+  requirements: { colors: string; target: number }[]) {
+  if (params.color_intensity) return calculateColorDistribution(params, count);
+  const colors = [...params.color_requirements];
+  if (weights.C && !colors.includes('C')) colors.push('C');
+  const intensity = Object.fromEntries(colors.map(color => [color, weights[color] ?? 0]));
+  const distribution = calculateColorDistribution({
+    ...params, color_requirements: colors.join(''),
+    color_intensity: colors.some(color => intensity[color]) ? intensity : undefined,
+  }, count);
+  if (colors.length > 1) reserveFixing(distribution, colors, requirements);
+  return distribution;
+}
+
+function reserveFixing(distribution: Record<string, number>, colors: string[],
+  requirements: { colors: string; target: number }[]) {
+  for (const need of requirements) {
+    const eligible = colors.filter(color => need.colors.includes(color));
+    if (!eligible.length) continue;
+    const basics = eligible.reduce((sum, color) => sum + distribution[color], 0);
+    while (basics + distribution.dual < need.target) {
+      const donor = colors.filter(color => !eligible.includes(color) && distribution[color] > 0)
+        .sort((a, b) => distribution[b] - distribution[a])[0];
+      if (!donor) break;
+      distribution[donor]--;
+      distribution.dual++;
+    }
+  }
 }

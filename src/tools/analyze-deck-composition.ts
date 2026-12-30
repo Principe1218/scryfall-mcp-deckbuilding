@@ -1,3 +1,4 @@
+import { analyzeSources, type SourceReport, sourceSummary } from './suggest-mana-base/sources.js';
 import { estimateFromDeck } from './suggest-mana-base/commander-lands.js';
 import { functionalRoles } from '../utils/card-roles.js';
 import { deckOutput } from '../types/tool-outputs.js';
@@ -13,7 +14,7 @@ import { defaultDeckSize } from '../utils/deck-size.js';
 import { calculateLandCount } from './suggest-mana-base/planner.js';
 import { hasModalLandBack, isFrontFaceLand, cardManaValue, cardTypeLine } from '../utils/card-faces.js';
 import { formatPriceEvidence } from '../utils/formatters.js';
-import { DeckCardEntry, parseDeckList } from './deck-list.js';
+import { DeckCardEntry, matchesPrintingName, MAX_DECK_LIST_BYTES, parseDeckList } from './deck-list.js';
 export { type DeckCardEntry, parseDeckListEntries } from './deck-list.js';
 import {
   FetchCardsMapResult,
@@ -48,6 +49,7 @@ interface DeckCompositionAnalysis {
   manaCurve: Record<number, number>;
   typeBreakdown: Record<string, number>;
   playableLandSources: number;
+  manaSources?: SourceReport;
   landEstimate?: ReturnType<typeof estimateFromDeck>;
   colorBreakdown: Partial<Record<Color, number>>;
   rarityBreakdown: Partial<Record<Rarity, number>>;
@@ -66,7 +68,6 @@ interface DeckFetchWarnings {
   recommendationsOmitted: boolean;
 }
 
-const MAX_DECK_LIST_BYTES = 64 * 1024;
 const MAX_UNIQUE_CARD_NAMES = 100;
 const MAX_TOTAL_CARDS = 10_000;
 const MAX_CARD_QUANTITY = 1_000;
@@ -89,14 +90,6 @@ function deckEntryLabel(entry: DeckCardEntry): string {
   if (!entry.printing) return entry.name;
   const [set, number] = entry.printing.split('/');
   return `${entry.name} (${set.toUpperCase()}) ${number}`;
-}
-
-function matchesPrintingName(card: ScryfallCard, name: string): boolean {
-  const normalize = (value: string) => value.toLowerCase().replaceAll('’', "'")
-    .split(/\/{2,}/).map(face => face.trim()).join(' // ');
-  const expected = normalize(name);
-  return [card, ...card.card_faces ?? []].some(face =>
-    normalize(face.name) === expected || (face.printed_name && normalize(face.printed_name) === expected));
 }
 
 /**
@@ -394,7 +387,8 @@ export class AnalyzeDeckCompositionTool {
       this.recordPrice(analysis, card, entry);
     }
     
-    if (params.format === 'commander' && analysis.totalCards === 100 && analysis.requestedCards === 100) {
+    if (params.format === 'commander' && analysis.totalCards === analysis.requestedCards && analysis.totalCards <= 100) {
+      analysis.manaSources = analyzeSources(resolved)?.report;
       analysis.landEstimate = estimateFromDeck(resolved);
     }
     analysis.keyCards = identifyKeyCards(resolved, params.strategy);
@@ -633,6 +627,7 @@ function buildDeckReport(
   if (fetch.rateLimitError) warnings.push('Rate limit exceeded. Analysis is partial.');
   warnings.push(...diagnostics.map(d => 'Line ' + d.line + ': ' + d.message));
   return {
+    ...(analysis.manaSources && { mana_sources: analysis.manaSources }),
     ...(analysis.landEstimate && { land_estimate: analysis.landEstimate }),
     cards, sections, diagnostics, warnings, unresolved, recommendations, role_counts: analysis.roles,
     format: params.format, strategy: params.strategy, recommendations_omitted: unresolved.length > 0,
@@ -678,5 +673,6 @@ function commanderAdvice(analysis: DeckCompositionAnalysis) {
     'Board wipes ' + board_wipes + '/2–3, protection ' + protection + '/3–5.',
     analysis.landEstimate?.explanation ?? ('General guideline for playable lands ' + analysis.playableLandSources
       + '/36–38. A tailored estimate needs 100 cards with one marked commander and known mainboard spell mana values.'),
+    ...(analysis.manaSources ? sourceSummary(analysis.manaSources) : []),
   ];
 }

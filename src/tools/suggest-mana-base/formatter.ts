@@ -1,3 +1,4 @@
+import { type SourceReport, sourceSummary } from './sources.js';
 import {
   ManaBaseParams,
   ManaBaseRecommendations,
@@ -97,4 +98,20 @@ export function manaAdvice(params: ManaBaseParams) {
   }
 
   return { landQuery, tips };
+}
+
+export function sourceAdvice(params: ManaBaseParams, report: SourceReport, landCount: number) {
+  const tips: string[] = [];
+  const outside = Object.keys(report.pip_counts).filter(color => color !== 'C' && !params.color_requirements.includes(color));
+  if (outside.length) tips.push('Pips outside the selected colors: ' + outside.join(', ') + '. Check deck identity.');
+  if (report.requirements.some(row => row.target > landCount)) {
+    tips.push('Some 90% source targets exceed the dedicated land count. Consider later casting turns or more sources.');
+  }
+  tips.push(params.color_intensity
+    ? 'Manual color_intensity overrides automatic allocation.'
+    : 'Basic weights use pips × (1 + 1/turn). Choose fixing to meet the listed targets. Verify untapped access.');
+  if (params.budget === 'budget' && report.requirements.some(row => row.turn === 1)) {
+    tips.push('Taplands cannot meet turn-one targets. Use untapped fixing where needed.');
+  }
+  return [...tips, ...sourceSummary(report)];
 }

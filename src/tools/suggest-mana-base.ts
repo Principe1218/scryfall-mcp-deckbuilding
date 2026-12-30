@@ -1,11 +1,15 @@
+import { MAX_DECK_LIST_BYTES } from './deck-list.js';
+import { manaDeck, validateManaList } from './suggest-mana-base/deck.js';
+import { currentRequestSignal } from '../services/request-context.js';
 import type { ScryfallClient } from '../services/scryfall-client.js';
 import { commanderContext, commanderInput } from '../utils/commander.js';
 import { manaOutput } from '../types/tool-outputs.js';
 import { defaultDeckSize } from '../utils/deck-size.js';
 import { validateCount } from '../utils/validators.js';
 import { ValidationError } from '../types/mcp-types.js';
-import { formatManaBaseResponse, manaAdvice } from './suggest-mana-base/formatter.js';
+import { formatManaBaseResponse, manaAdvice, sourceAdvice } from './suggest-mana-base/formatter.js';
 import {
+  allocateSources,
   calculateColorDistribution,
   planLands,
   generateLandRecommendations
@@ -28,12 +32,16 @@ const MANA_BASE_FORMATS = ['standard', 'modern', 'legacy', 'vintage', 'commander
 export class SuggestManaBaseTool {
   readonly outputSchema = manaOutput;
   readonly name = 'suggest_mana_base';
-  readonly description = 'Estimate land counts and fixing categories, with a Scryfall query to check individual candidates';
+  readonly description = 'Plan lands and fixing. A Commander deck_list adds source targets and on-curve mana probabilities.';
 
   readonly inputSchema = {
     type: 'object' as const,
     properties: {
       commander: commanderInput,
+      deck_list: {
+        type: 'string', maxLength: MAX_DECK_LIST_BYTES,
+        description: 'Optional Commander list for automatic source targets and full-library casting odds. Mark commanders and use exact names.'
+      },
       color_requirements: {
         type: 'string',
         description: 'Color requirements (e.g., WU, RBG, WUBRG or C for colorless)'
@@ -85,10 +93,10 @@ export class SuggestManaBaseTool {
           R: { type: 'number', minimum: 0, maximum: 10 },
           G: { type: 'number', minimum: 0, maximum: 10 }
         },
-        description: 'Color intensity requirements (1-10 scale)'
+        description: 'Manual weights (0–10) override automatic allocation. Unspecified colors default to 5.'
       }
     },
-    anyOf: [{ required: ['color_requirements'] }, { required: ['commander'] }]
+    anyOf: [{ required: ['color_requirements'] }, { required: ['commander'] }, { required: ['deck_list'] }]
   };
 
   constructor(private readonly scryfallClient?: ScryfallClient) {}
@@ -122,7 +130,7 @@ export class SuggestManaBaseTool {
         throw new ValidationError(`Invalid color intensity key: ${color}`);
       }
 
-      if (typeof value !== 'number' || value < 0 || value > 10) {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 10) {
         throw new ValidationError(`Color intensity for ${color} must be between 0 and 10`);
       }
     }
@@ -141,34 +149,39 @@ export class SuggestManaBaseTool {
     return requirements.length ? ['utility_lands'] : [];
   }
 
-  private validateParams(args: unknown): ManaBaseParams {
+  private validateAverage(average: unknown) {
+    if (average === undefined) return;
+    if (typeof average !== 'number' || !Number.isFinite(average) || average < 0 || average > 10) {
+      throw new ValidationError('Average CMC must be between 0 and 10');
+    }
+  }
+
+  private validateFormat(params: SuggestManaBaseInput) {
+    if (params.format === undefined) return params.deck_list === undefined ? undefined : 'commander';
+    const format = normalizeLowercaseString(params.format);
+    if (typeof format !== 'string' || !MANA_BASE_FORMATS.includes(format)) {
+      throw new ValidationError(`Format must be one of: ${MANA_BASE_FORMATS.join(', ')}`);
+    }
+    return format;
+  }
+
+  private validateParams(args: unknown) {
     if (!args || typeof args !== 'object') {
       throw new ValidationError('Invalid parameters');
     }
 
     const params = args as SuggestManaBaseInput;
-    const normalizedColors = this.validateColors(params.color_requirements);
-    const normalizedFormat = normalizeLowercaseString(params.format);
+    const normalizedColors = params.deck_list !== undefined && params.color_requirements === undefined
+      ? undefined : this.validateColors(params.color_requirements);
+    const format = this.validateFormat(params);
     const normalizedStrategy = normalizeLowercaseString(params.strategy);
     const normalizedBudget = normalizeLowercaseString(params.budget);
-
-    if (params.format !== undefined &&
-        (typeof normalizedFormat !== 'string' || !MANA_BASE_FORMATS.includes(normalizedFormat))) {
-      throw new ValidationError(`Format must be one of: ${MANA_BASE_FORMATS.join(', ')}`);
-    }
-
-    const format = typeof normalizedFormat === 'string' ? normalizedFormat : undefined;
     const deckSize = validateCount(params.deck_size, 'Deck size', {
       ...this.inputSchema.properties.deck_size, default: defaultDeckSize(format),
     });
 
-    if (params.average_cmc !== undefined) {
-      if (typeof params.average_cmc !== 'number' || !Number.isFinite(params.average_cmc) || params.average_cmc < 0 || params.average_cmc > 10) {
-        throw new ValidationError('Average CMC must be between 0 and 10');
-      }
-    }
-
-    this.validateIntensity(params.color_intensity, normalizedColors);
+    this.validateAverage(params.average_cmc);
+    if (normalizedColors) this.validateIntensity(params.color_intensity, normalizedColors);
 
     const strategy = (typeof normalizedStrategy === 'string' ? normalizedStrategy : undefined) || 'midrange';
     const validStrategies = this.inputSchema.properties.strategy.enum;
@@ -185,6 +198,7 @@ export class SuggestManaBaseTool {
     return {
       color_requirements: normalizedColors,
       deck_size: deckSize,
+      deck_list: validateManaList(params.deck_list, format, deckSize),
       format,
       strategy,
       average_cmc: params.average_cmc,
@@ -198,16 +212,32 @@ export class SuggestManaBaseTool {
     };
   }
 
+  private async preparePlan(args: unknown) {
+    const context = await commanderContext(this.scryfallClient, args, 'mana');
+    const input = this.validateParams(context.args);
+    const deck = await manaDeck(this.scryfallClient, input.deck_list, context.card);
+    if (!input.color_requirements && !deck?.identity) {
+      throw new ValidationError('Mark the commander in deck_list or supply color_requirements.');
+    }
+    const colors = input.color_requirements ?? this.validateColors(deck?.identity);
+    if (!input.color_requirements) this.validateIntensity(input.color_intensity, colors);
+    const params: ManaBaseParams = { ...input, color_requirements: colors };
+    const estimate = deck?.estimate && params.average_cmc === undefined && params.cheap_draw_ramp_count === undefined
+      ? deck.estimate : planLands(params);
+    return { params, deck, estimate };
+  }
+
   async execute(args: unknown) {
     try {
-      const context = await commanderContext(this.scryfallClient, args, 'mana');
-      const params = this.validateParams(context.args);
-      const estimate = planLands(params);
+      const { params, deck, estimate } = await this.preparePlan(args);
       const landCount = estimate.land_count;
-      const colorDistribution = calculateColorDistribution(params, landCount);
+      const colorDistribution = deck
+        ? allocateSources(params, landCount, deck.weights, deck.report.requirements)
+        : calculateColorDistribution(params, landCount);
       const landRecommendations = generateLandRecommendations(params, colorDistribution);
       const advice = manaAdvice(params);
       if (params.format === 'commander') advice.tips.unshift(estimate.explanation);
+      if (deck) advice.tips.push(...sourceAdvice(params, deck.report, landCount));
       const responseText = formatManaBaseResponse(
         params,
         landCount,
@@ -218,6 +248,7 @@ export class SuggestManaBaseTool {
 
       return {
         structuredContent: {
+          ...(deck && { mana_sources: deck.report }),
           ...(params.format === 'commander' && { land_estimate: estimate }),
           land_count: landCount, color_distribution: colorDistribution, land_recommendations: landRecommendations,
           verification_query: advice.landQuery, recommendations: advice.tips,
@@ -229,6 +260,7 @@ export class SuggestManaBaseTool {
         }]
       };
     } catch (error) {
+      currentRequestSignal()?.throwIfAborted();
       if (error instanceof ValidationError) {
         return {
           content: [{

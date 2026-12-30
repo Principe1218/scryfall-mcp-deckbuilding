@@ -113,6 +113,11 @@ describe('structured tool results through the MCP SDK', () => {
       }],
       ['analyze_deck_composition', { format: 'commander', deck_list: 'Commander\nAdrix and Nev, Twincasters (SLD) 1544\nDeck\n99 Lightning Bolt' }, {
         land_estimate: { method: 'karsten', land_count: 35, average_cmc: 1, dedicated_lands: 0 },
+        mana_sources: { library_size: 99, pip_counts: { R: 99, G: 1, U: 1 }, trials: 4096 },
+      }],
+      ['suggest_mana_base', { deck_list: 'Commander\nAdrix and Nev, Twincasters (SLD) 1544\nDeck\nLightning Bolt' }, {
+        mana_sources: { listed: 1, land_slots: 0, trials: 0, casting: [], pip_counts: { G: 1, U: 1, R: 1 } },
+        verification_query: 't:land ci<=gu f:commander',
       }],
       ['suggest_mana_base', { format: 'commander', color_requirements: 'R', average_cmc: 1, cheap_draw_ramp_count: 0 }, {
         land_count: 35, land_estimate: { method: 'karsten', cheap_draw_ramp_count: 0 },
