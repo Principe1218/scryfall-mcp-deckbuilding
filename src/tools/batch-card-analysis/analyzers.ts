@@ -1,6 +1,6 @@
 import { Prices, ScryfallCard } from '../../types/scryfall-api.js';
 import { formatPriceEvidence } from '../../utils/formatters.js';
-import { cardManaCost, cardManaValue, cardOracleText, cardTypeLine } from '../../utils/card-faces.js';
+import { isFrontFaceLand, cardManaCost, cardManaValue, cardOracleText, cardTypeLine } from '../../utils/card-faces.js';
 import { ValidatedBatchCardAnalysisParams } from './types.js';
 
 export const getPriceForCurrency = (prices: Prices, currency: string): string | undefined =>
@@ -8,7 +8,7 @@ export const getPriceForCurrency = (prices: Prices, currency: string): string | 
 
 function classifyLegality(cards: ScryfallCard[], format: NonNullable<ValidatedBatchCardAnalysisParams['format']>) {
   let legalCount = 0;
-  let notLegalCount = 0;
+  const notLegalCards: ScryfallCard[] = [];
   const bannedCards: ScryfallCard[] = [];
   const restrictedCards: ScryfallCard[] = [];
   for (const card of cards) {
@@ -23,10 +23,10 @@ function classifyLegality(cards: ScryfallCard[], format: NonNullable<ValidatedBa
         restrictedCards.push(card);
         break;
       default:
-        notLegalCount++;
+        notLegalCards.push(card);
     }
   }
-  return { legalCount, notLegalCount, bannedCards, restrictedCards };
+  return { legalCount, notLegalCards, notLegalCount: notLegalCards.length, bannedCards, restrictedCards };
 }
 
 const formatCurrencyAmount = (currency: string, amount: number): string => {
@@ -36,12 +36,17 @@ const formatCurrencyAmount = (currency: string, amount: number): string => {
   return `TIX ${amount}`;
 };
 
+function formatLegalityGroup(label: string, cards: ScryfallCard[]): string {
+  if (!cards.length) return '';
+  return `**${label} Cards:**\n${cards.map(card => '- ' + card.name).join('\n')}\n\n`;
+}
+
 export function analyzeLegality(cards: ScryfallCard[], format?: ValidatedBatchCardAnalysisParams['format']): string {
   let result = `# Legality Analysis\n\n`;
   result += `**Total Cards:** ${cards.length}\n\n`;
 
   if (format) {
-    const { legalCount, notLegalCount, bannedCards, restrictedCards } = classifyLegality(cards, format);
+    const { legalCount, notLegalCards, notLegalCount, bannedCards, restrictedCards } = classifyLegality(cards, format);
 
     result += `**${format.toUpperCase()} Legality:**\n`;
     result += `- Legal: ${legalCount} cards\n`;
@@ -49,40 +54,18 @@ export function analyzeLegality(cards: ScryfallCard[], format?: ValidatedBatchCa
     result += `- Restricted: ${restrictedCards.length} cards\n`;
     result += `- Not Legal: ${notLegalCount} cards\n\n`;
 
-    if (bannedCards.length > 0) {
-      result += `**Banned Cards:**\n`;
-      bannedCards.forEach(card => { result += `- ${card.name}\n`; });
-      result += '\n';
-    }
-
-    if (restrictedCards.length > 0) {
-      result += `**Restricted Cards:**\n`;
-      restrictedCards.forEach(card => { result += `- ${card.name}\n`; });
-      result += '\n';
-    }
-  } else {
-    const formats: NonNullable<ValidatedBatchCardAnalysisParams['format']>[] = [
-      'standard', 'modern', 'legacy', 'vintage', 'commander', 'pioneer'
-    ];
-    const legalCounts = new Map<NonNullable<ValidatedBatchCardAnalysisParams['format']>, number>(
-      formats.map(fmt => [fmt, 0])
-    );
-
-    for (const card of cards) {
-      for (const fmt of formats) {
-        if (card.legalities[fmt] === 'legal') {
-          legalCounts.set(fmt, (legalCounts.get(fmt) || 0) + 1);
-        }
-      }
-    }
-
-    result += `**Format Legality Summary:**\n`;
-
-    for (const fmt of formats) {
-      result += `- ${fmt.charAt(0).toUpperCase() + fmt.slice(1)}: ${legalCounts.get(fmt) || 0}/${cards.length} legal\n`;
-    }
+    result += formatLegalityGroup('Not Legal', notLegalCards);
+    result += formatLegalityGroup('Banned', bannedCards);
+    result += formatLegalityGroup('Restricted', restrictedCards);
+    return result;
   }
 
+  const formats = ['standard', 'modern', 'legacy', 'vintage', 'commander', 'pioneer'] as const;
+  result += '**Format Legality Summary:**\n';
+  for (const fmt of formats) {
+    const legal = cards.filter(card => card.legalities[fmt] === 'legal').length;
+    result += `- ${fmt.charAt(0).toUpperCase() + fmt.slice(1)}: ${legal}/${cards.length} legal\n`;
+  }
   return result;
 }
 
@@ -103,7 +86,7 @@ export function analyzePrices(cards: ScryfallCard[], currency: string): string {
       continue;
     }
 
-    const price = parseFloat(priceLabel);
+    const price = Number.parseFloat(priceLabel);
     if (Number.isNaN(price)) {
       continue;
     }
@@ -233,11 +216,12 @@ export function analyzeComposition(cards: ScryfallCard[]): string {
 
   const manaCurve = new Map<number, number>();
   cards.forEach(card => {
+    if (isFrontFaceLand(card)) return;
     const cmc = Math.min(cardManaValue(card), 7);
     manaCurve.set(cmc, (manaCurve.get(cmc) || 0) + 1);
   });
 
-  result += `**Mana Curve:**\n`;
+  result += `**Nonland Mana Curve:**\n`;
   const buckets = [...new Set([0, 1, 2, 3, 4, 5, 6, 7, ...manaCurve.keys()])].sort((a, b) => a - b);
   for (const i of buckets) {
     const count = manaCurve.get(i) || 0;
@@ -256,7 +240,7 @@ export function analyzeComposition(cards: ScryfallCard[]): string {
     }
 
     if (card.color_identity && card.color_identity.length > 0) {
-      const identity = [...card.color_identity].sort().join('');
+      const identity = [...card.color_identity].sort((a, b) => a.localeCompare(b)).join('');
       colorIdentity.set(identity, (colorIdentity.get(identity) || 0) + 1);
     } else {
       colorIdentity.set('Colorless', (colorIdentity.get('Colorless') || 0) + 1);
@@ -323,7 +307,7 @@ export function generateSuggestions(
   const suggestionCurrency = params.currency || 'usd';
   const suggestionThreshold = formatCurrencyAmount(suggestionCurrency, 20);
   const expensiveCards = cards.filter(card => {
-    const price = parseFloat(getPriceForCurrency(card.prices, suggestionCurrency) || '0');
+    const price = Number.parseFloat(getPriceForCurrency(card.prices, suggestionCurrency) || '0');
     return price >= 20;
   });
 
@@ -332,15 +316,16 @@ export function generateSuggestions(
     suggestions += `- Consider finding alternatives for ${expensiveCards.length} expensive cards (≥${suggestionThreshold})\n`;
   }
 
-  const highCmc = cards.filter(card => cardManaValue(card) >= 6).length;
-  const lowCmc = cards.filter(card => cardManaValue(card) <= 2).length;
+  const spells = cards.filter(card => !isFrontFaceLand(card));
+  const highCmc = spells.filter(card => cardManaValue(card) >= 6).length;
+  const lowCmc = spells.filter(card => cardManaValue(card) <= 2).length;
 
-  if (highCmc > cards.length * 0.2) {
+  if (highCmc > spells.length * 0.2) {
     suggestions += `**Mana Curve:**\n`;
     suggestions += `- Consider reducing high-cost cards (${highCmc} cards with CMC ≥6)\n`;
   }
 
-  if (lowCmc < cards.length * 0.3) {
+  if (lowCmc < spells.length * 0.3) {
     suggestions += `**Early Game:**\n`;
     suggestions += `- Consider adding more low-cost cards for early game presence\n`;
   }

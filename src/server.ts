@@ -1,4 +1,4 @@
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
@@ -72,20 +72,20 @@ export const MCP_SERVER_CAPABILITIES = {
 
 export function createSdkServer(
   serverInfo: { name: string; version: string } = MCP_SERVER_INFO
-): Server {
-  return new Server(serverInfo, {
+): McpServer {
+  return new McpServer(serverInfo, {
     capabilities: {
       ...MCP_SERVER_CAPABILITIES,
     },
   });
 }
 
-export async function createConfiguredServer(
+export function createConfiguredServer(
   serverInfo: { name: string; version: string } = MCP_SERVER_INFO
-): Promise<{ sdkServer: Server; appServer: ScryfallMCPServer }> {
+) {
   const sdkServer = createSdkServer(serverInfo);
   const appServer = new ScryfallMCPServer();
-  await appServer.setupHandlers(sdkServer);
+  appServer.setupHandlers(sdkServer);
 
   return { sdkServer, appServer };
 }
@@ -123,7 +123,7 @@ export class ScryfallMCPServer {
       new ValidateBrawlCommanderTool(this.scryfallClient),
       new BuildScryfallQueryTool(this.scryfallClient),
       new AnalyzeDeckCompositionTool(this.scryfallClient),
-      new SuggestManaBaseTool(this.scryfallClient),
+      new SuggestManaBaseTool(),
       new ShowCardSearchTool(this.scryfallClient),
     ]);
 
@@ -139,9 +139,12 @@ export class ScryfallMCPServer {
     ]);
   }
 
-  async setupHandlers(server: Server) {
+  setupHandlers(sdkServer: McpServer): void {
+    // Custom request handlers preserve the registry's JSON schemas and error mapping.
+    const { server } = sdkServer;
+
     // List available tools
-    server.setRequestHandler(ListToolsRequestSchema, async () => {
+    server.setRequestHandler(ListToolsRequestSchema, () => {
       return {
         tools: Array.from(this.tools.values()).map((tool) => ({
           name: tool.name,
@@ -197,7 +200,7 @@ export class ScryfallMCPServer {
     });
 
     // List resources
-    server.setRequestHandler(ListResourcesRequestSchema, async () => {
+    server.setRequestHandler(ListResourcesRequestSchema, () => {
       return {
         resources: Array.from(this.resources.values()).map((resource) => ({
           uri: resource.uri,
@@ -209,7 +212,7 @@ export class ScryfallMCPServer {
       };
     });
 
-    server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({
+    server.setRequestHandler(ListResourceTemplatesRequestSchema, () => ({
       resourceTemplates: Array.from(this.resources.values()).flatMap(resource =>
         resource.uriTemplate ? [{
           name: resource.name, uriTemplate: resource.uriTemplate,
@@ -273,7 +276,7 @@ export class ScryfallMCPServer {
     });
 
     // List prompts
-    server.setRequestHandler(ListPromptsRequestSchema, async () => {
+    server.setRequestHandler(ListPromptsRequestSchema, () => {
       return {
         prompts: Array.from(this.prompts.values()).map((prompt) => ({
           name: prompt.name,
@@ -304,11 +307,12 @@ export class ScryfallMCPServer {
       }
 
       try {
-        const promptText = await withRequestSignal(extra?.signal, () => prompt.generatePrompt(args || {}));
+        const promptArgs: Record<string, string> = args ?? {};
+        const promptText = await withRequestSignal(extra?.signal, () => prompt.generatePrompt(promptArgs));
         mcpLogger.info({ requestId, promptName: name }, "Prompt generation completed");
         return {
-          description: `${prompt.description} - ${Object.entries(args || {})
-            .map(([k, v]) => `${k}: ${v}`)
+          description: `${prompt.description} - ${Object.entries(promptArgs)
+            .map(([key, value]) => `${key}: ${value}`)
             .join(", ")}`,
           messages: [
             {

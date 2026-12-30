@@ -86,7 +86,7 @@ describe('server lifecycle and protocol boundaries', () => {
   });
 
   it('reports actual deck legality through MCP and distinguishes unavailable formats', async () => {
-    const { sdkServer, appServer } = await createConfiguredServer();
+    const { sdkServer, appServer } = createConfiguredServer();
     Object.assign((appServer as unknown as { scryfallClient: object }).scryfallClient, {
       getCard: async () => ({
         name: 'Example', type_line: 'Artifact', rarity: 'rare', prices: {},
@@ -126,7 +126,7 @@ describe('server lifecycle and protocol boundaries', () => {
   it('preserves actionable prompt validation errors over the MCP wire', async () => {
     expectLog("error", "Prompt generation failed", { promptName: "build_deck" });
     expectLog("error", "Prompt generation failed", { promptName: "analyze_card" });
-    const { sdkServer, appServer } = await createConfiguredServer();
+    const { sdkServer, appServer } = createConfiguredServer();
     const client = new Client({ name: 'error-test', version: '1' });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     try {
@@ -151,7 +151,7 @@ describe('server lifecycle and protocol boundaries', () => {
     new ScryfallAPIError('Card not found', 404, 'not_found'),
     new RateLimitError('Please retry later', 12),
   ])('preserves safe upstream prompt diagnostics: $message', async upstreamError => {
-    const { sdkServer, appServer } = await createConfiguredServer();
+    const { sdkServer, appServer } = createConfiguredServer();
     Object.assign((appServer as unknown as { scryfallClient: object }).scryfallClient, {
       getCard: async () => { throw upstreamError; },
     });

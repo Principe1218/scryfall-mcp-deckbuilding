@@ -83,7 +83,7 @@ describe('request cancellation', () => {
   });
 
   it('propagates MCP cancellation to the active upstream fetch', async () => {
-    const { sdkServer, appServer } = await createConfiguredServer();
+    const { sdkServer, appServer } = createConfiguredServer();
     const client = new Client({ name: 'cancel-test', version: '1' });
     const [a, b] = InMemoryTransport.createLinkedPair();
     let signal: AbortSignal | undefined;

@@ -199,7 +199,7 @@ async function createSessionTransport(
   owner?: string
 ): Promise<StreamableHTTPServerTransport> {
   const sdkServer = createSdkServer(MCP_SERVER_INFO);
-  await appServer.setupHandlers(sdkServer);
+  appServer.setupHandlers(sdkServer);
 
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: () => randomUUID(),
@@ -259,6 +259,63 @@ function createIdleSessionCleanup(
   return interval;
 }
 
+async function readMcpBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
+  let parsedBody: unknown;
+
+  try {
+    parsedBody = await readJsonBody(req);
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) {
+      sendJsonRpcError(res, 413, "Payload Too Large");
+      return;
+    }
+
+    mcpLogger.warn({ operation: "http_transport", error }, "Invalid JSON body for HTTP MCP request");
+    sendJsonRpcError(res, 400, "Bad Request: Invalid JSON body");
+    return;
+  }
+
+  if (!isJsonStructureWithinLimit(parsedBody)) {
+    sendJsonRpcError(res, 400, "Too many JSON array elements or object keys");
+    return;
+  }
+  return parsedBody;
+}
+
+function trackActivePost(record: SessionTransportRecord, res: ServerResponse): void {
+  touchSession(record);
+  record.activeRequests++;
+  let released = false;
+  const release = () => {
+    if (released) {
+      return;
+    }
+    released = true;
+    record.activeRequests--;
+    touchSession(record);
+    res.off("finish", release);
+    res.off("close", release);
+  };
+  res.once("finish", release);
+  res.once("close", release);
+}
+
+async function handleSessionRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  record: SessionTransportRecord | undefined,
+  owner: string | undefined,
+  parsedBody: unknown
+): Promise<void> {
+  if (!record || record.owner !== owner) {
+    sendJsonRpcError(res, 404, "Not Found: Session not found");
+    return;
+  }
+  if (req.method === "POST") trackActivePost(record, res);
+  else touchSession(record);
+  await record.transport.handleRequest(req, res, parsedBody);
+}
+
 async function handleMcpRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -274,98 +331,72 @@ async function handleMcpRequest(
     return;
   }
 
-  if (req.method === "POST") {
-    let parsedBody: unknown;
-
-    try {
-      parsedBody = await readJsonBody(req);
-    } catch (error) {
-      if (error instanceof PayloadTooLargeError) {
-        sendJsonRpcError(res, 413, "Payload Too Large");
-        return;
-      }
-
-      mcpLogger.warn({ operation: "http_transport", error }, "Invalid JSON body for HTTP MCP request");
-      sendJsonRpcError(res, 400, "Bad Request: Invalid JSON body");
-      return;
-    }
-
-    if (!isJsonStructureWithinLimit(parsedBody)) {
-      sendJsonRpcError(res, 400, "Too many JSON array elements or object keys");
-      return;
-    }
-
-    const sessionId = req.headers["mcp-session-id"];
-    const existingTransport =
-      typeof sessionId === "string" ? sessionTransports.get(sessionId) : undefined;
-
-    if (typeof sessionId === "string" && (!existingTransport || existingTransport.owner !== owner)) {
-      sendJsonRpcError(res, 404, "Not Found: Session not found");
-      return;
-    }
-
-    if (!existingTransport && !isInitializeRequest(parsedBody)) {
-      sendJsonRpcError(res, 400, "Bad Request: No valid session ID provided");
-      return;
-    }
-
-    if (existingTransport) {
-      touchSession(existingTransport);
-      existingTransport.activeRequests++;
-      let released = false;
-      const release = () => {
-        if (released) {
-          return;
-        }
-        released = true;
-        existingTransport.activeRequests--;
-        touchSession(existingTransport);
-        res.off("finish", release);
-        res.off("close", release);
-      };
-      res.once("finish", release);
-      res.once("close", release);
-      await existingTransport.transport.handleRequest(req, res, parsedBody);
-      return;
-    }
-
-    if (sessionTransports.size + pendingSessions.value >= config.maxSessions) {
-      sendJsonRpcError(res, 503, "Too many active MCP sessions", { "Retry-After": "60" });
-      return;
-    }
-
-    pendingSessions.value++;
-    try {
-      const transport = await createSessionTransport(appServer, sessionTransports, owner);
-      await transport.handleRequest(req, res, parsedBody);
-    } finally {
-      pendingSessions.value--;
-    }
+  const isPost = req.method === "POST";
+  if (!isPost && req.method !== "GET" && req.method !== "DELETE") {
+    sendJsonRpcError(res, 405, "Method not allowed.", { Allow: "GET, POST, DELETE" });
     return;
   }
 
-  if (req.method === "GET" || req.method === "DELETE") {
-    const sessionId = req.headers["mcp-session-id"];
-    const record = typeof sessionId === "string" ? sessionTransports.get(sessionId) : undefined;
+  const parsedBody = isPost ? await readMcpBody(req, res) : undefined;
+  if (isPost && parsedBody === undefined) return;
 
-    if (typeof sessionId !== "string") {
-      sendJsonRpcError(res, 400, "Bad Request: No valid session ID provided");
-      return;
-    }
-
-    if (!record || record.owner !== owner) {
-      sendJsonRpcError(res, 404, "Not Found: Session not found");
-      return;
-    }
-
-    touchSession(record);
-    await record.transport.handleRequest(req, res);
+  const sessionId = req.headers["mcp-session-id"];
+  if (typeof sessionId === "string") {
+    await handleSessionRequest(req, res, sessionTransports.get(sessionId), owner, parsedBody);
     return;
   }
 
-  sendJsonRpcError(res, 405, "Method not allowed.", {
-    Allow: "GET, POST, DELETE",
-  });
+  if (!isPost || !isInitializeRequest(parsedBody)) {
+    sendJsonRpcError(res, 400, "Bad Request: No valid session ID provided");
+    return;
+  }
+
+  if (sessionTransports.size + pendingSessions.value >= config.maxSessions) {
+    sendJsonRpcError(res, 503, "Too many active MCP sessions", { "Retry-After": "60" });
+    return;
+  }
+
+  pendingSessions.value++;
+  try {
+    const transport = await createSessionTransport(appServer, sessionTransports, owner);
+    await transport.handleRequest(req, res, parsedBody);
+  } finally {
+    pendingSessions.value--;
+  }
+}
+
+function resolveEndpoint(req: IncomingMessage, res: ServerResponse, config: HttpServerConfig): string | undefined {
+  let url: URL;
+  let host: string;
+  try {
+    // Validate the supplied authority, but never use it as the routing base.
+    host = req.headers.host ? new URL("https://" + req.headers.host).hostname : "";
+    url = new URL(req.url ?? "/", "https://localhost");
+  } catch {
+    sendJsonRpcError(res, 400, "Bad Request: Invalid URL or Host");
+    return undefined;
+  }
+  if (url.pathname !== config.healthPath && url.pathname !== config.mcpPath) {
+    sendJsonRpcError(res, 404, "Not Found");
+    return undefined;
+  }
+  // A local tunnel can reach loopback. Treat proxy headers only as a
+  // reason to restrict access, never as evidence of TLS or identity.
+  const forwarded = Object.keys(req.headers).some(key => key === "forwarded" || key.startsWith("x-forwarded-"));
+  if ((forwarded || !isLoopbackHost(host) || !isLoopbackHost(url.hostname)) &&
+      !(config.authToken && config.trustProxyTls)) {
+    sendJsonRpcError(res, 403, "Forbidden: Forwarded requests require an authenticated HTTPS gateway");
+    return undefined;
+  }
+  if (!isOriginAllowed(req.headers.origin, config.allowedOrigins)) {
+    sendJsonRpcError(res, 403, "Forbidden: Origin is not allowed for this MCP endpoint");
+    return undefined;
+  }
+  if (!isAuthorized(req, config.authToken)) {
+    sendJsonRpcError(res, 401, "Unauthorized", { "WWW-Authenticate": "Bearer" });
+    return undefined;
+  }
+  return url.pathname;
 }
 
 export function createHttpAppServer(overrides: CreateHttpServerOverrides = {}): HttpServerRuntime {
@@ -377,48 +408,16 @@ export function createHttpAppServer(overrides: CreateHttpServerOverrides = {}): 
 
   const server = createNodeHttpServer(async (req, res) => {
     try {
-      let url: URL;
-      let host: string;
-      try {
-        // Validate the supplied authority, but never use it as the routing base.
-        host = req.headers.host ? new URL("http://" + req.headers.host).hostname : "";
-        url = new URL(req.url ?? "/", "http://localhost");
-      } catch {
-        sendJsonRpcError(res, 400, "Bad Request: Invalid URL or Host");
-        return;
-      }
-      if (url.pathname === config.healthPath || url.pathname === config.mcpPath) {
-        // A local tunnel can reach loopback. Treat proxy headers only as a
-        // reason to restrict access, never as evidence of TLS or identity.
-        const forwarded = Object.keys(req.headers).some(key => key === "forwarded" || key.startsWith("x-forwarded-"));
-        if ((forwarded || !isLoopbackHost(host) || !isLoopbackHost(url.hostname)) &&
-            !(config.authToken && config.trustProxyTls)) {
-          sendJsonRpcError(res, 403, "Forbidden: Forwarded requests require an authenticated HTTPS gateway");
-          return;
-        }
-        if (!isOriginAllowed(req.headers.origin, config.allowedOrigins)) {
-          sendJsonRpcError(res, 403, "Forbidden: Origin is not allowed for this MCP endpoint");
-          return;
-        }
-        if (!isAuthorized(req, config.authToken)) {
-          sendJsonRpcError(res, 401, "Unauthorized", { "WWW-Authenticate": "Bearer" });
-          return;
-        }
-      }
-
-      if (url.pathname === config.healthPath) {
+      const path = resolveEndpoint(req, res, config);
+      if (path === undefined) return;
+      if (path === config.healthPath) {
         const health = await appServer.healthCheck();
         res.writeHead(health.status === "healthy" ? 200 : 503, { "Content-Type": "application/json" });
         res.end(JSON.stringify(health));
         return;
       }
 
-      if (url.pathname === config.mcpPath) {
-        await handleMcpRequest(req, res, appServer, config, sessionTransports, pendingSessions);
-        return;
-      }
-
-      sendJsonRpcError(res, 404, "Not Found");
+      await handleMcpRequest(req, res, appServer, config, sessionTransports, pendingSessions);
     } catch (error) {
       const requestError = error instanceof Error ? error : new Error(String(error));
       mcpLogger.error({ operation: "http_request", error: requestError }, "Unhandled HTTP server error");
@@ -461,14 +460,18 @@ export function createHttpAppServer(overrides: CreateHttpServerOverrides = {}): 
 
 async function main() {
   const gateway = process.argv.includes("--gateway-private");
-  const runtime = createHttpAppServer(
-    gateway
-      ? { host: DEFAULT_HTTP_HOST, port: DEFAULT_HTTP_PORT, mcpPath: DEFAULT_MCP_PATH,
-          healthPath: DEFAULT_HEALTH_PATH, requireGatewayOwner: true, trustProxyTls: false }
-      : process.argv.includes("--local")
-      ? { host: DEFAULT_HTTP_HOST, port: DEFAULT_HTTP_PORT }
-      : {}
-  );
+  const overrides: CreateHttpServerOverrides = {};
+  if (gateway || process.argv.includes("--local")) {
+    overrides.host = DEFAULT_HTTP_HOST;
+    overrides.port = DEFAULT_HTTP_PORT;
+  }
+  if (gateway) {
+    overrides.mcpPath = DEFAULT_MCP_PATH;
+    overrides.healthPath = DEFAULT_HEALTH_PATH;
+    overrides.requireGatewayOwner = true;
+    overrides.trustProxyTls = false;
+  }
+  const runtime = createHttpAppServer(overrides);
 
   await new Promise<void>((resolve, reject) => {
     runtime.server.once("error", reject);
@@ -510,8 +513,11 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch((error) => {
+  try {
+    await main();
+  } catch (cause) {
+    const error = cause instanceof Error ? cause : new Error(String(cause));
     mcpLogger.fatal({ operation: "startup", transport: "streamable_http", error }, "Unhandled HTTP startup error");
     process.exit(1);
-  });
+  }
 }

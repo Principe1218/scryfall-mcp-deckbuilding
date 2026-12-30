@@ -62,6 +62,11 @@ export class SuggestManaBaseTool {
         default: 'moderate',
         description: 'Budget constraint for land recommendations'
       },
+      special_requirements: {
+        type: 'array',
+        items: { type: 'string', enum: ['utility_lands'] },
+        description: 'Request utility_lands to reserve about 5% of land slots for utility lands.'
+      },
       color_intensity: {
         type: 'object',
         properties: {
@@ -77,22 +82,8 @@ export class SuggestManaBaseTool {
     required: ['color_requirements']
   };
 
-  constructor(_unused?: unknown) {
-    void _unused;
-  }
-
-  private validateParams(args: unknown): ManaBaseParams {
-    if (!args || typeof args !== 'object') {
-      throw new ValidationError('Invalid parameters');
-    }
-
-    const params = args as SuggestManaBaseInput;
-    const normalizedColorRequirements = normalizeTrimmedString(params.color_requirements);
-    const normalizedFormat = normalizeLowercaseString(params.format);
-    const normalizedStrategy = normalizeLowercaseString(params.strategy);
-    const normalizedBudget = normalizeLowercaseString(params.budget);
-    const normalizedSpecialRequirements = normalizeStringArray(params.special_requirements);
-
+  private validateColors(value: unknown): string {
+    const normalizedColorRequirements = normalizeTrimmedString(value);
     if (!normalizedColorRequirements || typeof normalizedColorRequirements !== 'string') {
       throw new ValidationError('Color requirements are required');
     }
@@ -104,7 +95,50 @@ export class SuggestManaBaseTool {
         throw new ValidationError(`Invalid color: ${color}. Use W, U, B, R, G`);
       }
     }
-    const normalizedColors = [...new Set(colors)].join('');
+    return [...new Set(colors)].join('');
+  }
+
+  private validateIntensity(intensity: ManaBaseParams['color_intensity'], colors: string): void {
+    if (intensity === undefined) return;
+    if (!intensity || typeof intensity !== 'object' || Array.isArray(intensity)) {
+      throw new ValidationError('Color intensity must be an object');
+    }
+
+    const validIntensityColors = new Set(['W', 'U', 'B', 'R', 'G']);
+    for (const [color, value] of Object.entries(intensity)) {
+      if (!validIntensityColors.has(color)) {
+        throw new ValidationError(`Invalid color intensity key: ${color}`);
+      }
+
+      if (typeof value !== 'number' || value < 0 || value > 10) {
+        throw new ValidationError(`Color intensity for ${color} must be between 0 and 10`);
+      }
+    }
+
+    if (colors.split('').every((color) => (intensity[color] ?? 5) === 0)) {
+      throw new ValidationError('At least one required color intensity must be greater than 0');
+    }
+  }
+
+  private validateRequirements(value: unknown): string[] {
+    const requirements = normalizeStringArray(value);
+    if (requirements === undefined) return [];
+    if (!Array.isArray(requirements) || requirements.some(item => normalizeLowercaseString(item) !== 'utility_lands')) {
+      throw new ValidationError('Other special requirements are not supported. Use utility_lands or omit special_requirements.');
+    }
+    return requirements.length ? ['utility_lands'] : [];
+  }
+
+  private validateParams(args: unknown): ManaBaseParams {
+    if (!args || typeof args !== 'object') {
+      throw new ValidationError('Invalid parameters');
+    }
+
+    const params = args as SuggestManaBaseInput;
+    const normalizedColors = this.validateColors(params.color_requirements);
+    const normalizedFormat = normalizeLowercaseString(params.format);
+    const normalizedStrategy = normalizeLowercaseString(params.strategy);
+    const normalizedBudget = normalizeLowercaseString(params.budget);
 
     if (params.format !== undefined &&
         (typeof normalizedFormat !== 'string' || !MANA_BASE_FORMATS.includes(normalizedFormat))) {
@@ -122,42 +156,18 @@ export class SuggestManaBaseTool {
       }
     }
 
-    if (params.color_intensity !== undefined) {
-      if (!params.color_intensity || typeof params.color_intensity !== 'object' || Array.isArray(params.color_intensity)) {
-        throw new ValidationError('Color intensity must be an object');
-      }
-
-      const validIntensityColors = new Set(['W', 'U', 'B', 'R', 'G']);
-      for (const [color, value] of Object.entries(params.color_intensity)) {
-        if (!validIntensityColors.has(color)) {
-          throw new ValidationError(`Invalid color intensity key: ${color}`);
-        }
-
-        if (typeof value !== 'number' || value < 0 || value > 10) {
-          throw new ValidationError(`Color intensity for ${color} must be between 0 and 10`);
-        }
-      }
-
-      if (normalizedColors.split('').every((color) => (params.color_intensity?.[color] ?? 5) === 0)) {
-        throw new ValidationError('At least one required color intensity must be greater than 0');
-      }
-    }
+    this.validateIntensity(params.color_intensity, normalizedColors);
 
     const strategy = (typeof normalizedStrategy === 'string' ? normalizedStrategy : undefined) || 'midrange';
-    const validStrategies = ['aggro', 'midrange', 'control', 'combo', 'ramp'];
+    const validStrategies = this.inputSchema.properties.strategy.enum;
     if (!validStrategies.includes(strategy)) {
       throw new ValidationError(`Strategy must be one of: ${validStrategies.join(', ')}`);
     }
 
     const budget = (typeof normalizedBudget === 'string' ? normalizedBudget : undefined) || 'moderate';
-    const validBudgets = ['budget', 'moderate', 'expensive', 'no_limit'];
+    const validBudgets = this.inputSchema.properties.budget.enum;
     if (!validBudgets.includes(budget)) {
       throw new ValidationError(`Budget must be one of: ${validBudgets.join(', ')}`);
-    }
-
-    if (normalizedSpecialRequirements !== undefined &&
-        (!Array.isArray(normalizedSpecialRequirements) || normalizedSpecialRequirements.length > 0)) {
-      throw new ValidationError('Special mana base requirements are not supported. Omit special_requirements for an unconstrained estimate.');
     }
 
     return {
@@ -168,16 +178,20 @@ export class SuggestManaBaseTool {
       average_cmc: params.average_cmc,
       budget,
       color_intensity: params.color_intensity,
-      special_requirements: []
+      special_requirements: this.validateRequirements(params.special_requirements)
     };
   }
 
-  async execute(args: unknown) {
+  execute(args: unknown) {
+    return Promise.resolve(this.plan(args));
+  }
+
+  private plan(args: unknown) {
     try {
       const params = this.validateParams(args);
       const landCount = calculateLandCount(params);
       const colorDistribution = calculateColorDistribution(params, landCount);
-      const landRecommendations = await generateLandRecommendations(params, colorDistribution);
+      const landRecommendations = generateLandRecommendations(params, colorDistribution);
       const responseText = formatManaBaseResponse(
         params,
         landCount,

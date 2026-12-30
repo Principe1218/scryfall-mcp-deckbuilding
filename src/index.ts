@@ -3,7 +3,7 @@ import { createConfiguredServer } from './server.js';
 import { mcpLogger } from './services/logger.js';
 
 async function main() {
-  const { sdkServer, appServer } = await createConfiguredServer();
+  const { sdkServer, appServer } = createConfiguredServer();
 
   const transport = new StdioServerTransport();
   await sdkServer.connect(transport);
@@ -26,11 +26,14 @@ async function main() {
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.stdin.once('end', () => void shutdown('stdin_end'));
-  sdkServer.onclose = () => void shutdown('transport_close');
+  sdkServer.server.onclose = () => void shutdown('transport_close');
   if (process.stdin.readableEnded) await shutdown('stdin_end');
 }
 
-main().catch((err) => {
+try {
+  await main();
+} catch (cause) {
+  const err = cause instanceof Error ? cause : new Error(String(cause));
   mcpLogger.fatal({ operation: 'startup', error: err }, 'Unhandled startup error');
   process.exit(1);
-});
+}

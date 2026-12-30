@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AnalyzeDeckCompositionTool, parseDeckListEntries } from '../src/tools/analyze-deck-composition.js';
 import { RateLimitError, ScryfallAPIError } from '../src/types/mcp-types.js';
 
@@ -23,6 +23,14 @@ const optCard = {
 };
 
 describe('parseDeckListEntries', () => {
+  it('separates quantity and printing across long gaps without consuming name punctuation', () => {
+    const gap = ' '.repeat(12000);
+    expect(parseDeckListEntries(`2X\tName (Part 1)${gap}(abc)\t42a\nName${gap}(ABC) 4/2`)).toEqual([
+      { name: 'Name (Part 1)', quantity: 2, printing: 'abc/42a' },
+      { name: `Name${gap}(ABC) 4/2`, quantity: 1 },
+    ]);
+  });
+
   it('preserves commas inside card names', () => {
     expect(parseDeckListEntries('1 Baral, Chief of Compliance\n1 Ral, Storm Conduit')).toEqual([
       { name: 'Baral, Chief of Compliance', quantity: 1 },
@@ -66,6 +74,15 @@ describe('parseDeckListEntries', () => {
 });
 
 describe('AnalyzeDeckCompositionTool Brawl land recommendations', () => {
+  it('normalizes apostrophes and split-face separators for exact printings', async () => {
+    const tool = new AnalyzeDeckCompositionTool({ getCard: async () => ({
+      ...optCard, name: "One's // Two", set: 'abc', collector_number: '42',
+    }) } as never);
+    const result = await tool.execute({ deck_list: '1 One’s///  Two (ABC) 42' });
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0].text).toContain("One's // Two");
+  });
+
   it('rejects mismatched printing names instead of analyzing a different card', async () => {
     const tool = new AnalyzeDeckCompositionTool({ getCard: async () => islandCard } as never);
     const result = await tool.execute({ deck_list: '1 Lightning Bolt (SOS) 274' });
@@ -262,7 +279,8 @@ describe('AnalyzeDeckCompositionTool Brawl land recommendations', () => {
     });
 
     expect(result.isError).toBeUndefined();
-    expect(getCard.mock.calls.map(([params]) => params.identifier)).toEqual(['Steel Overseer']);
+    expect(getCard).toHaveBeenCalledTimes(1);
+    expect(getCard.mock.calls[0][0]).toMatchObject({ identifier: 'Steel Overseer' });
     expect(result.content[0].text).toContain('Total Cards: 2');
     expect(result.content[0].text).toContain('creatures: 2');
     expect(result.content[0].text).toContain('artifacts: 2');
@@ -271,8 +289,8 @@ describe('AnalyzeDeckCompositionTool Brawl land recommendations', () => {
 
 describe('deck report type lines', () => {
   it.each([
-    ['transform', 24, false],
-    ['modal_dfc', 28, true],
+    ['transform', 24, 3],
+    ['modal_dfc', 28, 7],
   ])('counts playable land sources separately for %s cards', async (layout, sources, cut) => {
     const tool = new AnalyzeDeckCompositionTool({
       getCard: async ({ identifier }: { identifier: string }) =>
@@ -286,7 +304,7 @@ describe('deck report type lines', () => {
     });
     expect(content[0].text).toContain('lands: 28');
     expect(content[0].text).toContain('Playable land sources: ' + sources);
-    expect(content[0].text.includes('Consider reducing lands by 4')).toBe(cut);
+    expect(content[0].text).toContain('Consider reducing lands by ' + cut);
   });
 
   it('counts kindred, battle, and repeated face types by quantity', async () => {
@@ -349,4 +367,16 @@ describe('AnalyzeDeckCompositionTool input bounds', () => {
     expect(result.isError).toBeUndefined();
     expect(bar).toHaveLength(40);
   });
+});
+
+it('accepts the planner’s 21 lands for a 60-card aggro deck with average mana value 3', async () => {
+  const tool = new AnalyzeDeckCompositionTool({
+    getCard: async ({ identifier }: { identifier: string }) =>
+      identifier === 'Island' ? islandCard : { ...optCard, name: identifier, cmc: 3 },
+  } as never);
+  const { content } = await tool.execute({
+    deck_list: '21 Island\n39 Test', format: 'modern', strategy: 'aggro',
+  });
+  expect(content[0].text).toContain('3 CMC: 39');
+  expect(content[0].text).not.toMatch(/0 CMC:|more lands|reducing lands/);
 });

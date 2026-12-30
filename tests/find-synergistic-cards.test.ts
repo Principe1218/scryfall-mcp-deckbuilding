@@ -35,7 +35,6 @@ function createCard(
       timeless: "legal",
       gladiator: "legal",
       pioneer: "legal",
-      explorer: "legal",
       modern: "legal",
       legacy: "legal",
       pauper: "legal",
@@ -45,7 +44,8 @@ function createCard(
       oathbreaker: "legal",
       standardbrawl: "legal",
       brawl: "legal",
-      historicbrawl: "legal",
+      competitivebrawl: "legal",
+      tlr: "legal",
       alchemy: "legal",
       paupercommander: "legal",
       duel: "legal",
@@ -81,6 +81,7 @@ function createCard(
     booster: true,
     story_spotlight: false,
     prices: {},
+    related_uris: {},
     _synergy_layer: layer,
     ...overrides,
   };
@@ -89,7 +90,6 @@ function createCard(
 function makeCard(overrides: Partial<ScryfallCard>): ScryfallCard {
   return {
     ...createCard("focus"),
-    related_uris: {},
     ...overrides,
   };
 }
@@ -113,10 +113,10 @@ describe("buildSynergyQueries", () => {
   it("renders semantic patterns as Oracle regular expressions and ordinary symbols as literals", () => {
     const queries = buildSynergyQueries(makeCard({
       oracle_text: "Sacrifice a creature. Mill three cards. Put a +1/+1 counter on target creature.",
-    }), { focus_card: "Card FOCUS", include_lands: true, arena_only: false });
-    expect(queries).toContain('ci:c o:/whenever.*is sacrificed/');
-    expect(queries).toContain('ci:c o:/graveyard.*battlefield/');
-    expect(queries).toContain('ci:c o:"+1/+1 counter"');
+    }), { focus_card: "Card FOCUS", format: "commander", include_lands: true, arena_only: false });
+    expect(queries).toContain('legal:commander ci:c o:/whenever.*is sacrificed/');
+    expect(queries).toContain('legal:commander ci:c o:/graveyard.*battlefield/');
+    expect(queries).toContain('legal:commander ci:c o:"+1/+1 counter"');
     expect(queries.some(q => q.includes('.*') && q.includes('o:"'))).toBe(false);
   });
 
@@ -126,7 +126,6 @@ describe("buildSynergyQueries", () => {
       synergy_type: "theme",
       format: "brawl",
       include_lands: true,
-      limit: 20,
       arena_only: true,
     };
     const queries = buildSynergyQueries(makeCard({
@@ -154,7 +153,6 @@ describe("buildSynergyQueries", () => {
       synergy_type: "theme",
       format: "brawl",
       include_lands: false,
-      limit: 20,
       arena_only: true,
       color_identity: "UR",
     };
@@ -169,7 +167,6 @@ describe("buildSynergyQueries", () => {
     const queries = buildSynergyQueries(null, {
       focus_card: "artifact token theme",
       include_lands: true,
-      limit: 20,
       arena_only: false,
     });
 
@@ -180,8 +177,8 @@ describe("buildSynergyQueries", () => {
   it("restricts a colorless focus card to colorless identities instead of leaving results unrestricted", () => {
     const params = {
       focus_card: "Karn, the Great Creator",
+      format: "standardbrawl",
       include_lands: true,
-      limit: 20,
       arena_only: false,
     };
 
@@ -199,7 +196,6 @@ describe("buildSynergyQueries", () => {
     const queries = buildSynergyQueries(null, {
       focus_card: "artifact theme",
       include_lands: true,
-      limit: 20,
       arena_only: false,
       color_identity: colorIdentity,
     });
@@ -528,7 +524,13 @@ describe("FindSynergisticCardsTool", () => {
       searchCards,
     } as never);
 
-    const result = await tool.execute({ focus_card: "Karn, the Great Creator", limit: 2 });
+    const args = { focus_card: "Karn, the Great Creator", limit: 2 };
+    for (const format of [undefined, "modern"]) {
+      const open = await tool.execute({ ...args, format });
+      expect(open.content[0].text).toContain("Colored Candidate");
+      expect(searchCards.mock.calls.at(-1)?.[0].query).not.toContain("ci:");
+    }
+    const result = await tool.execute({ ...args, format: "commander" });
 
     expect(result.content[0].text).toContain("Colorless Candidate");
     expect(result.content[0].text).not.toContain("Colored Candidate");

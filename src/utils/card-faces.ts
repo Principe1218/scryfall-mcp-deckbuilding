@@ -5,6 +5,12 @@ export function cardTypeLine(card: ScryfallCard): string {
   return card.type_line ?? card.card_faces?.[0]?.type_line ?? '';
 }
 
+/** Spell curves use the front face, even when the back is a playable land. */
+export function isFrontFaceLand(card: ScryfallCard): boolean {
+  const front = card.card_faces?.[0]?.type_line || cardTypeLine(card).split(' // ')[0];
+  return front.split(/—| - /, 1)[0].toLowerCase().split(/\s+/).includes('land');
+}
+
 export function cardManaValue(card: ScryfallCard): number {
   return card.cmc ?? card.card_faces?.[0]?.cmc ?? 0;
 }

@@ -7,6 +7,7 @@ import { currentRequestSignal } from '../services/request-context.js';
  */
 
 import { ScryfallClient } from '../services/scryfall-client.js';
+import type { ToolResponse } from '../types/mcp-registry.js';
 import { queryOutput } from '../types/tool-outputs.js';
 import { NaturalLanguageParser } from '../natural-language/parser.js';
 import { QueryBuilderEngine } from '../natural-language/query-builder.js';
@@ -18,10 +19,7 @@ import {
   BuildQueryParams,
   QUERY_FORMATS
 } from '../types/mcp-types.js';
-import { 
-  ParsedQuery, 
-  BuildResult 
-} from '../natural-language/types.js';
+import type { AlternativeQuery, BuildResult, ColorConcept, ParsedQuery, QueryTestSummary } from '../natural-language/types.js';
 
 /**
  * MCP Tool for converting natural language to Scryfall queries
@@ -102,7 +100,7 @@ export class BuildScryfallQueryTool {
     private readonly queryBuilder = new QueryBuilderEngine(new ConceptExtractor(), scryfallClient)
   ) {}
 
-  async execute(args: unknown) {
+  async execute(args: unknown): Promise<ToolResponse> {
     try {
       // Validate input parameters
       const params = validateBuildQueryParams(args);
@@ -173,36 +171,53 @@ export class BuildScryfallQueryTool {
     }
   }
   
+  private formatVerification(
+    unmatched: ParsedQuery['unmatched'],
+    testResult: QueryTestSummary | null,
+    params: BuildQueryParams
+  ): string {
+    if (unmatched?.length) {
+      return '**Partial interpretation.** Unmapped words include “' + unmatched.join(' ') +
+        '”. Clarify these constraints before searching. No search was run.\n\n';
+    }
+    if (!testResult) {
+      return params.test_query ? 'Primary verification unavailable. The generated query is unverified.\n\n' : '';
+    }
+
+    const total = testResult.total_cards;
+    let advice = '✨ Good result count for exploration.';
+    if (total === 0) {
+      advice = '⚠️ No results found. Consider broadening your search.';
+    } else if (total > params.max_results * 5) {
+      advice = `⚠️ Many results (${total}). Consider adding more constraints.`;
+    }
+    return `**Query Test Results:**\nPrimary search returned ${total} cards\n${advice}\n\n`;
+  }
+
+  private confidenceLabel(score: number): string {
+    if (score >= 0.8) return 'high';
+    if (score >= 0.5) return 'moderate';
+    return 'low';
+  }
+
+  private formatAlternative(alt: AlternativeQuery): string {
+    let status = 'untested';
+    if (alt.testSummary) status = `${alt.testSummary.total_cards} cards`;
+    else if (alt.verificationFailed) status = 'verification unavailable';
+    return '• `' + alt.query + '` - ' + alt.description + ' — ' + status + '\n';
+  }
+
   /**
    * Format the complete response
    */
   private formatResponse(
     buildResult: BuildResult,
-    testResult: BuildResult["testSummary"] | null,
+    testResult: QueryTestSummary | null,
     params: BuildQueryParams,
     parsed: ParsedQuery
   ): string {
     let response = `**Generated Scryfall Query:**\n\`${buildResult.query}\`\n\n`;
-    
-    if (parsed.unmatched?.length) {
-      response += '**Partial interpretation.** Unmapped words include “' + parsed.unmatched.join(' ') +
-        '”. Clarify these constraints before searching. No search was run.\n\n';
-    } else if (testResult) {
-      response += `**Query Test Results:**\n`;
-      const totalCards = testResult.total_cards;
-      response += `Primary search returned ${totalCards} cards\n`;
-      
-      if (totalCards === 0) {
-        response += `⚠️ No results found. Consider broadening your search.\n`;
-      } else if (totalCards > params.max_results * 5) {
-        response += `⚠️ Many results (${totalCards}). Consider adding more constraints.\n`;
-      } else {
-        response += `✨ Good result count for exploration.\n`;
-      }
-      response += '\n';
-    } else if (params.test_query) {
-      response += 'Primary verification unavailable. The generated query is unverified.\n\n';
-    }
+    response += this.formatVerification(parsed.unmatched, testResult, params);
 
     // Add explanation if requested
     if (params.explain_mapping) {
@@ -212,7 +227,7 @@ export class BuildScryfallQueryTool {
       if (original) response += '**Natural Language Mapping:**\n' + original + '\n\n';
     }
 
-    const confidence = parsed.confidence >= 0.8 ? 'high' : parsed.confidence >= 0.5 ? 'moderate' : 'low';
+    const confidence = this.confidenceLabel(parsed.confidence);
     response += 'Parsing confidence (heuristic): ' + confidence + '. ';
     response += 'This describes interpretation only.';
     if (!params.test_query && !parsed.unmatched?.length) response += ' No search was run.';
@@ -225,9 +240,7 @@ export class BuildScryfallQueryTool {
     if (params.include_alternatives && buildResult.alternatives.length > 0) {
       response += `**Alternative Queries:**\n`;
       for (const alt of buildResult.alternatives) {
-        const verification = alt.testSummary ? ' — ' + alt.testSummary.total_cards + ' cards'
-          : alt.verificationFailed ? ' — verification unavailable' : ' — untested';
-        response += '• `' + alt.query + '` - ' + alt.description + verification + '\n';
+        response += this.formatAlternative(alt);
       }
       response += '\n';
     }
@@ -248,6 +261,19 @@ export class BuildScryfallQueryTool {
     return response;
   }
   
+  private formatColorNames(concept: ColorConcept): string {
+    if (concept.multicolor) return 'multicolor';
+    if (concept.colorless) return 'colorless';
+    return concept.colors.map(color => this.getColorName(color)).join(concept.anyOf ? ' or ' : ', ');
+  }
+
+  private colorQualifier(concept: ColorConcept): string {
+    if (concept.negation) return 'not';
+    if (concept.exact || concept.exclusive) return 'exactly';
+    if (concept.inclusive) return 'including';
+    return 'any';
+  }
+
   /**
    * Format concept mapping for display
    */
@@ -255,12 +281,8 @@ export class BuildScryfallQueryTool {
     const mappings: string[] = [];
     
     if (parsed.colors.length > 0) {
-      const colorDescs = parsed.colors.map(c => {
-        const colorNames = c.multicolor ? 'multicolor' : c.colorless ? 'colorless' :
-          c.colors.map(color => this.getColorName(color)).join(c.anyOf ? ' or ' : ', ');
-        const type = c.negation ? 'not' : c.exact || c.exclusive ? 'exactly' : c.inclusive ? 'including' : 'any';
-        return `${type} ${colorNames}`;
-      });
+      const colorDescs = parsed.colors.map(concept =>
+        `${this.colorQualifier(concept)} ${this.formatColorNames(concept)}`);
       mappings.push(`• Colors: ${colorDescs.join('; ')}`);
     }
     
@@ -285,7 +307,7 @@ export class BuildScryfallQueryTool {
           return `${p.strictMin ? 'over' : 'at least'} ${p.min} ${p.currency.toUpperCase()}`;
         }
         return '';
-      }).filter(p => p);
+      }).filter(Boolean);
       mappings.push(`• Price: ${prices.join(', ')}`);
     }
     

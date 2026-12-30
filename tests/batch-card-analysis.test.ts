@@ -190,6 +190,7 @@ describe('batch card analyzers', () => {
     expect(result).toContain('- Banned: 1 cards');
     expect(result).toContain('- Restricted: 1 cards');
     expect(result).toContain('- Not Legal: 1 cards');
+    expect(result).toContain('**Not Legal Cards:**\n- Not Legal Card');
     expect(result).toContain('- Banned Card');
     expect(result).toContain('- Restricted Card');
   });
@@ -298,4 +299,14 @@ describe('batch card analyzers', () => {
     expect(result).not.toContain('Restricted Cards:');
     expect(result).not.toContain('Consider replacing');
   });
+});
+
+it('excludes lands from early plays while retaining zero-cost spells and modal spells', () => {
+  const land = { type_line: 'Basic Land — Island', cmc: 0, prices: {} };
+  const spell = { type_line: 'Instant // Land', layout: 'modal_dfc', cmc: 3, prices: {} };
+  const cards = [...Array(21).fill(land), ...Array(39).fill(spell)];
+  expect(generateSuggestions(cards, { currency: 'usd' } as never)).toContain('Early Game');
+  const report = analyzeComposition([...cards, { type_line: 'Artifact', cmc: 0 }]);
+  expect(report).toContain('- 0: 1 card');
+  expect(report).toContain('- 3: 39 cards');
 });

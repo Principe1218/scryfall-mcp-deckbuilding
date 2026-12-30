@@ -1,3 +1,7 @@
+/// <reference types="node" />
+
+import { Buffer } from 'node:buffer';
+import { execPath } from 'node:process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { expect, it } from 'vitest';
@@ -6,7 +10,7 @@ it('reads a snapshot above the default stdio message limit end to end and keeps 
   const source = [
     "import { createConfiguredServer } from './src/server.ts';",
     "import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';",
-    "const { sdkServer, appServer } = await createConfiguredServer();",
+    "const { sdkServer, appServer } = createConfiguredServer();",
     "appServer.scryfallClient.getBulkDataInfo = async () => [{ type: 'oracle_cards', updated_at: '2026-04-19T00:00:00Z', jsonl_download_uri: 'https://data.scryfall.io/test.jsonl.gz' }];",
     "appServer.scryfallClient.streamBulkData = async function* () {",
     "  for (let i = 0; i < 600; ++i) yield { object: 'card', name: 'Card ' + i, id: String(i), oracle_text: 'x'.repeat(19000) };",
@@ -16,7 +20,7 @@ it('reads a snapshot above the default stdio message limit end to end and keeps 
   ].join('\n');
   const client = new Client({ name: 'bulk-stdio-test', version: '1' });
   const transport = new StdioClientTransport({
-    command: process.execPath, args: ['--import', 'tsx', '--input-type=module', '--eval', source],
+    command: execPath, args: ['--import', 'tsx', '--input-type=module', '--eval', source],
     env: { NODE_ENV: 'test', LOG_LEVEL: 'fatal', CACHE_MAX_MEMORY_MB: '10' }, stderr: 'pipe',
   });
   try {
@@ -27,9 +31,10 @@ it('reads a snapshot above the default stdio message limit end to end and keeps 
     let pages = 0;
     do {
       const result = await client.readResource({ uri });
-      expect(result.contents[0].uri).toBe(uri);
-      const text = result.contents[0].text as string;
-      const page = JSON.parse(text);
+      const content = result.contents[0];
+      expect(content.uri).toBe(uri);
+      if (!('text' in content)) throw new Error(`Expected a text resource for ${uri}`);
+      const page = JSON.parse(content.text);
       const bytes = Buffer.byteLength(JSON.stringify(result));
       totalBytes += bytes;
       expect(bytes).toBeLessThan(1_100_000);

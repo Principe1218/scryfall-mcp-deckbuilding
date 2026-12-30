@@ -4,7 +4,9 @@ import { currentRequestSignal } from '../services/request-context.js';
 import { RateLimitError, ValidationError } from '../types/mcp-types.js';
 import { Color, Rarity, ScryfallCard } from '../types/scryfall-api.js';
 import { normalizeLowercaseString } from '../utils/input-normalization.js';
-import { cardManaValue, cardOracleText, cardTypeLine } from '../utils/card-faces.js';
+import { defaultDeckSize } from '../utils/deck-size.js';
+import { calculateLandCount } from './suggest-mana-base/planner.js';
+import { isFrontFaceLand, cardManaValue, cardOracleText, cardTypeLine } from '../utils/card-faces.js';
 import { formatPriceEvidence } from '../utils/formatters.js';
 import { validateSetCode } from '../utils/validators.js';
 import {
@@ -81,16 +83,30 @@ function faceTypeWords(typeLine: string): string[] {
   return typeLine.split(/—| - /, 1)[0].trim().toLowerCase().split(/\s+/);
 }
 
-function getExpectedLandCount(format: string | undefined, totalCards: number): number {
-  if (format === 'commander') {
-    return 37;
-  }
+// Only a modal back face can be chosen as a land drop (rule 712.9).
+function hasModalLandBack(card: ScryfallCard): boolean {
+  if (card.layout !== 'modal_dfc') return false;
+  const back = card.card_faces?.[1]?.type_line || cardTypeLine(card).split(' // ')[1];
+  return Boolean(back && faceTypeWords(back).includes('land'));
+}
 
-  if (format === 'brawl' && totalCards >= 90) {
-    return 38;
-  }
+const DECK_SECTIONS = new Map([
+  ['commander', true], ['deck', true], ['main', true], ['main deck', true],
+  ['sideboard', false], ['companion', false],
+]);
 
-  return 24;
+function parseDeckLine(line: string): DeckCardEntry {
+  const prefix = /^(\d+)x?\s+/i.exec(line);
+  const quantity = prefix ? Number.parseInt(prefix[1], 10) : 1;
+  const name = prefix ? line.slice(prefix[0].length) : line;
+
+  // Match only the final Arena printing, leaving punctuation in card names intact.
+  const suffix = /\s\(([A-Z0-9]+)\)\s+([^\s/]+)$/i.exec(name);
+  if (!suffix) return { name, quantity };
+
+  const set = suffix[1].toLowerCase();
+  validateSetCode(set);
+  return { name: name.slice(0, suffix.index).trimEnd(), quantity, printing: set + '/' + suffix[2] };
 }
 
 export function parseDeckListEntries(deckList: string): DeckCardEntry[] {
@@ -99,37 +115,18 @@ export function parseDeckListEntries(deckList: string): DeckCardEntry[] {
 
   for (const rawLine of deckList.split(/\r?\n/)) {
     const line = rawLine.trim();
-    const section = line.toLowerCase();
-    if (section === 'commander' || section === 'deck' || section === 'main' || section === 'main deck') {
-      includeSection = true;
+    const section = DECK_SECTIONS.get(line.toLowerCase());
+    if (section !== undefined) {
+      includeSection = section;
       continue;
     }
-    if (section === 'sideboard' || section === 'companion') {
-      includeSection = false;
-      continue;
-    }
-    if (!line || !includeSection) {
-      continue;
-    }
+    if (!line || !includeSection) continue;
 
-    const match = line.match(/^(?:(\d+)x?\s+)?(.+?)(?:\s+\(([A-Z0-9]+)\)\s+([^\s/]+))?$/i);
-    if (!match) {
-      continue;
-    }
-
-    const quantity = match[1] ? parseInt(match[1], 10) : 1;
-    const cardName = match[2].trim();
-    if (!cardName) {
-      continue;
-    }
-
-    const set = match[3]?.toLowerCase();
-    if (set) validateSetCode(set);
-    const printing = set ? set + '/' + match[4] : undefined;
-    const key = JSON.stringify([cardName, printing]);
+    const entry = parseDeckLine(line);
+    const key = JSON.stringify([entry.name, entry.printing]);
     const existing = entries.get(key);
-    if (existing) existing.quantity += quantity;
-    else entries.set(key, { name: cardName, quantity, printing });
+    if (existing) existing.quantity += entry.quantity;
+    else entries.set(key, entry);
   }
 
   return [...entries.values()];
@@ -142,7 +139,8 @@ function deckEntryLabel(entry: DeckCardEntry): string {
 }
 
 function matchesPrintingName(card: ScryfallCard, name: string): boolean {
-  const normalize = (value: string) => value.trim().toLowerCase().replace(/’/g, "'").replace(/\s*\/{2,}\s*/g, ' // ');
+  const normalize = (value: string) => value.toLowerCase().replaceAll('’', "'")
+    .split(/\/{2,}/).map(face => face.trim()).join(' // ');
   const expected = normalize(name);
   return [card, ...card.card_faces ?? []].some(face =>
     normalize(face.name) === expected || (face.printed_name && normalize(face.printed_name) === expected));
@@ -363,6 +361,46 @@ export class AnalyzeDeckCompositionTool {
     return `Rate limit exceeded.${retry} No deck analysis was produced.`;
   }
 
+  private recordCardDetails(analysis: DeckCompositionAnalysis, card: ScryfallCard, quantity: number): void {
+    const faceTypes = cardTypeLine(card).split(' // ').map(faceTypeWords);
+    const colors = card.color_identity || [];
+    const rarity = card.rarity || 'common';
+
+    // A card contributes its quantity once to each applicable type, even across faces.
+    for (const type of new Set(faceTypes.flat())) {
+      const label = CARD_TYPE_LABELS.get(type);
+      if (label) {
+        analysis.typeBreakdown[label] = (analysis.typeBreakdown[label] || 0) + quantity;
+      }
+    }
+
+    // Color breakdown
+    for (const color of colors) {
+      analysis.colorBreakdown[color] = (analysis.colorBreakdown[color] || 0) + quantity;
+    }
+
+    // Rarity breakdown
+    analysis.rarityBreakdown[rarity] = (analysis.rarityBreakdown[rarity] || 0) + quantity;
+
+    // Key cards (mythic/rare with relevant abilities)
+    if ((rarity === 'mythic' || rarity === 'rare') && cardOracleText(card) && !analysis.keyCards.includes(card.name)) {
+      analysis.keyCards.push(card.name);
+    }
+  }
+
+  private recordPrice(analysis: DeckCompositionAnalysis, card: ScryfallCard, entry: DeckCardEntry): void {
+    const { quantity } = entry;
+    const price = card.prices?.usd ? Number(card.prices.usd) : Number.NaN;
+    const evidence = formatPriceEvidence(card);
+    if (Number.isFinite(price) && !priceObservation(card).expired) {
+      analysis.quotes.push({
+        name: card.name, quantity, price, evidence, specified: !!entry.printing || !isCardName(entry.name),
+      });
+    } else {
+      analysis.unpriced.push(card.name + (evidence ? ' (' + evidence + ')' : ''));
+    }
+  }
+
   /**
    * Analyze deck composition
    */
@@ -395,55 +433,16 @@ export class AnalyzeDeckCompositionTool {
       const quantity = entry.quantity;
       analysis.totalCards += quantity;
       const cmc = cardManaValue(card);
-      const faceTypes = cardTypeLine(card).split(' // ').map(faceTypeWords);
-      const colors = card.color_identity || [];
-      const rarity = card.rarity || 'common';
-      
-      // Mana curve
-      analysis.manaCurve[cmc] = (analysis.manaCurve[cmc] || 0) + quantity;
-      // The curve lists all cards, but spell-curve advice must exclude lands.
-      // A spell with a land back face still contributes its front-face value.
-      const frontTypes = card.card_faces?.[0]?.type_line ? faceTypeWords(card.card_faces[0].type_line) : faceTypes[0];
-      // Only a modal back face can be chosen as a land drop (rule 712.9).
-      const backType = card.card_faces?.[1]?.type_line;
-      const modalLand = card.layout === 'modal_dfc' &&
-        (backType ? faceTypeWords(backType) : faceTypes[1])?.includes('land');
-      if (frontTypes.includes('land') || modalLand) analysis.playableLandSources += quantity;
-      if (!frontTypes.includes('land')) {
+      const frontLand = isFrontFaceLand(card);
+      if (frontLand || hasModalLandBack(card)) analysis.playableLandSources += quantity;
+      if (!frontLand) {
+        analysis.manaCurve[cmc] = (analysis.manaCurve[cmc] || 0) + quantity;
         totalCMC += cmc * quantity;
         nonlandCount += quantity;
       }
       
-      // A card contributes its quantity once to each applicable type, even across faces.
-      for (const type of new Set(faceTypes.flat())) {
-        const label = CARD_TYPE_LABELS.get(type);
-        if (label) {
-          analysis.typeBreakdown[label] = (analysis.typeBreakdown[label] || 0) + quantity;
-        }
-      }
-
-      // Color breakdown
-      for (const color of colors) {
-        analysis.colorBreakdown[color] = (analysis.colorBreakdown[color] || 0) + quantity;
-      }
-      
-      // Rarity breakdown
-      analysis.rarityBreakdown[rarity] = (analysis.rarityBreakdown[rarity] || 0) + quantity;
-      
-      const price = card.prices?.usd ? Number(card.prices.usd) : NaN;
-      const evidence = formatPriceEvidence(card);
-      if (Number.isFinite(price) && !priceObservation(card).expired) {
-        analysis.quotes.push({
-          name: card.name, quantity, price, evidence, specified: !!entry.printing || !isCardName(entry.name),
-        });
-      } else {
-        analysis.unpriced.push(card.name + (evidence ? ' (' + evidence + ')' : ''));
-      }
-      
-      // Key cards (mythic/rare with relevant abilities)
-      if ((rarity === 'mythic' || rarity === 'rare') && cardOracleText(card) && !analysis.keyCards.includes(card.name)) {
-        analysis.keyCards.push(card.name);
-      }
+      this.recordCardDetails(analysis, card, quantity);
+      this.recordPrice(analysis, card, entry);
     }
     
     analysis.averageCMC = nonlandCount > 0 ? totalCMC / nonlandCount : 0;
@@ -469,7 +468,13 @@ export class AnalyzeDeckCompositionTool {
     
     // Land count recommendations
     const landCount = analysis.playableLandSources;
-    const expectedLands = getExpectedLandCount(format, analysis.requestedCards);
+    // Short lists are partial builds below the planner's minimum deck size.
+    const expectedLands = calculateLandCount({
+      format,
+      deck_size: analysis.requestedCards < 40 ? defaultDeckSize(format) : analysis.requestedCards,
+      strategy,
+      average_cmc: analysis.averageCMC,
+    });
     
     if (landCount < expectedLands - 2) {
       recommendations.push(`🌍 Consider adding ${expectedLands - landCount} more lands`);
@@ -512,8 +517,28 @@ export class AnalyzeDeckCompositionTool {
     params: DeckAnalysisParams,
     warnings?: DeckFetchWarnings
   ): string {
-    let response = `**Deck Composition Analysis**\n\n`;
+    let response = '**Deck Composition Analysis**\n\n';
+    response += this.formatWarnings(warnings);
+    response += this.formatOverview(analysis, params);
+    response += this.formatDistributions(analysis);
+    if (warnings?.recommendationsOmitted) {
+      response += `⚠️ **Recommendations omitted:** one or more requested cards could not be analyzed.\n\n`;
+    }
 
+    // Recommendations
+    if (recommendations.length > 0) {
+      response += `💡 **Recommendations:**\n`;
+      for (const rec of recommendations) {
+        response += `${rec}\n`;
+      }
+      response += '\n';
+    }
+
+    return response + this.formatPricesAndKeyCards(analysis);
+  }
+
+  private formatWarnings(warnings?: DeckFetchWarnings): string {
+    let response = '';
     if (warnings?.rateLimitError) {
       const retry = warnings.rateLimitError.retryAfter ? ` Retry after ${warnings.rateLimitError.retryAfter}s.` : '';
       const missed = Math.max(0, warnings.totalCardNames - warnings.analyzedCardNames);
@@ -531,7 +556,11 @@ export class AnalyzeDeckCompositionTool {
       }
       response += '\n';
     }
-    
+    return response;
+  }
+
+  private formatOverview(analysis: DeckCompositionAnalysis, params: DeckAnalysisParams): string {
+    let response = '';
     // Basic stats
     response += `📊 **Overview:**\n`;
     response += `• Total Cards: ${analysis.requestedCards}\n`;
@@ -547,9 +576,13 @@ export class AnalyzeDeckCompositionTool {
       response += `• Format: ${params.format}\n`;
     }
     response += '\n';
-    
+    return response;
+  }
+
+  private formatDistributions(analysis: DeckCompositionAnalysis): string {
+    let response = '';
     // Mana curve
-    response += `⚡ **Mana Curve:**\n`;
+    response += `⚡ **Nonland Mana Curve:**\n`;
     const displayedManaValues = Object.entries(analysis.manaCurve)
       .filter(([manaValue]) => Number(manaValue) < 7)
       .sort(([left], [right]) => Number(left) - Number(right));
@@ -581,20 +614,11 @@ export class AnalyzeDeckCompositionTool {
       }
       response += '\n';
     }
-    
-    if (warnings?.recommendationsOmitted) {
-      response += `⚠️ **Recommendations omitted:** one or more requested cards could not be analyzed.\n\n`;
-    }
+    return response;
+  }
 
-    // Recommendations
-    if (recommendations.length > 0) {
-      response += `💡 **Recommendations:**\n`;
-      for (const rec of recommendations) {
-        response += `${rec}\n`;
-      }
-      response += '\n';
-    }
-    
+  private formatPricesAndKeyCards(analysis: DeckCompositionAnalysis): string {
+    let response = '';
     const shown = analysis.quotes.filter((card, index) => card.specified || (index < 5 && card.price > 5));
     if (shown.length > 0) {
       response += '💰 **Requested printings and top prices over $5 (USD, nonfoil)**\n';

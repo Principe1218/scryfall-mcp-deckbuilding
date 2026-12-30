@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ErrorMonitor, mcpLogger } from '../src/services/logger.js';
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ScryfallMCPServer, createConfiguredServer } from '../src/server.js';
 
-async function invokeRequest(server: Server, method: string, params: Record<string, unknown> = {}) {
-  const handlers = (server as unknown as { _requestHandlers: Map<string, (request: unknown) => Promise<unknown>> })._requestHandlers;
+async function invokeRequest(server: McpServer, method: string, params: Record<string, unknown> = {}) {
+  const handlers = (server.server as unknown as { _requestHandlers: Map<string, (request: unknown) => Promise<unknown>> })._requestHandlers;
   const handler = handlers.get(method);
 
   if (!handler) {
@@ -21,14 +21,14 @@ async function invokeRequest(server: Server, method: string, params: Record<stri
 
 describe('MCP server smoke tests', () => {
   let appServer: ScryfallMCPServer;
-  let sdkServer: Server;
+  let sdkServer: McpServer;
   let mockScryfallClient: {
     searchCards: ReturnType<typeof vi.fn>;
     getCard: ReturnType<typeof vi.fn>;
   };
 
-  beforeEach(async () => {
-    const configuredServer = await createConfiguredServer({
+  beforeEach(() => {
+    const configuredServer = createConfiguredServer({
       name: 'scryfall-mcp-test',
       version: '1.0.0',
     });
