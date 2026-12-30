@@ -104,6 +104,7 @@ describe('structured tool results through the MCP SDK', () => {
     const { tools } = await client.listTools();
     const cases = [
       ['analyze_deck_composition', { deck_list: '2 Lightning Bolt (M11) 149 #Burn' }, {
+        assessment: { strength: null, interaction: { score: null } },
         role_counts: { interaction: 2 },
         synergy: { distinct: 1, linked: 0, cards: [{ name: bolt.name, score: 0, partners: [] }] },
         pricing: { known_total: 1.66, specified_copies: 2, complete: true, swaps: [] },
@@ -115,6 +116,7 @@ describe('structured tool results through the MCP SDK', () => {
         composition: { color_symbols: { R: 2 } }, synergy: { types: { instant: 2 } },
       }],
       ['analyze_deck_composition', { format: 'commander', deck_list: 'Commander\nAdrix and Nev, Twincasters (SLD) 1544\nDeck\n99 Lightning Bolt' }, {
+        assessment: { strength: expect.any(Number) }, commander_bracket: { provisional: false, floor: 1 },
         land_estimate: { method: 'karsten', land_count: 35, average_cmc: 1, dedicated_lands: 0 },
         mana_sources: { library_size: 99, pip_counts: { R: 99, G: 1, U: 1 }, trials: 4096 },
       }],

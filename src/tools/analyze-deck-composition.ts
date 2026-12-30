@@ -1,3 +1,4 @@
+import { assessDeck, formatAssessment } from './deck-assessment.js';
 import { analyzeSources, type SourceReport, sourceSummary } from './suggest-mana-base/sources.js';
 import { estimateFromDeck } from './suggest-mana-base/commander-lands.js';
 import { functionalRoles } from '../utils/card-roles.js';
@@ -33,7 +34,7 @@ interface DeckAnalysisParams extends ReturnType<typeof budgetOptions> {
   strategy: string;
 }
 
-interface DeckCompositionAnalysis extends DeckBudget, ReturnType<typeof identifyKeyCards> {
+export interface DeckCompositionAnalysis extends DeckBudget, ReturnType<typeof identifyKeyCards> {
   roles: ReturnType<typeof emptyRoleCounts>;
   requestedCards: number;
   totalCards: number;
@@ -86,7 +87,7 @@ function deckEntryLabel(entry: DeckCardEntry): string {
 export class AnalyzeDeckCompositionTool {
   readonly outputSchema = deckOutput;
   readonly name = 'analyze_deck_composition';
-  readonly description = 'Analyze deck composition, mana, current nonfoil USD cost and optional budget swaps';
+  readonly description = 'Analyze deck composition, strategy, strength, Commander brackets, mana, current nonfoil USD cost and optional budget swaps';
 
   readonly inputSchema = {
     type: 'object' as const,
@@ -210,13 +211,15 @@ export class AnalyzeDeckCompositionTool {
       }
 
       // Analyze composition
-      const analysis = await this.analyzeComposition(deckEntries, cardData, params);
+      const uncertain = parsed.diagnostics.length > 0 || fetchResult.fuzzyResolutions.length > 0;
+      const analysis = await this.analyzeComposition(deckEntries, cardData, params, uncertain);
       
       // Generate recommendations
       const recommendationsOmitted = analysis.totalCards !== analysis.requestedCards;
+      const strategy = analysis.assessment.strength === null ? params.strategy : analysis.assessment.archetype;
       const recommendations = recommendationsOmitted
         ? []
-        : this.generateRecommendations(analysis, params);
+        : this.generateRecommendations(analysis, { ...params, strategy });
       
       // Format response
       const report = buildDeckReport(parsed, fetchResult, analysis, params, recommendations);
@@ -325,7 +328,9 @@ export class AnalyzeDeckCompositionTool {
   /**
    * Analyze deck composition
    */
-  private async analyzeComposition(deckEntries: DeckCardEntry[], cardData: Map<string, ScryfallCard>, params: DeckAnalysisParams): Promise<DeckCompositionAnalysis> {
+  private async analyzeComposition(
+    deckEntries: DeckCardEntry[], cardData: Map<string, ScryfallCard>, params: DeckAnalysisParams, uncertain: boolean
+  ) {
     for (const { printing, name } of deckEntries) {
       const card = printing && cardData.get(printing);
       if (card && !matchesPrintingName(card, name)) {
@@ -377,7 +382,7 @@ export class AnalyzeDeckCompositionTool {
     Object.assign(analysis, identifyKeyCards(resolved, params.strategy));
     analysis.averageCMC = nonlandCount > 0 ? totalCMC / nonlandCount : 0;
 
-    return analysis;
+    return { ...analysis, ...assessDeck(resolved, analysis, { ...params, uncertain }) };
   }
 
   /**
@@ -448,7 +453,7 @@ export class AnalyzeDeckCompositionTool {
    * Format analysis response
    */
   private formatAnalysisResponse(
-    analysis: DeckCompositionAnalysis,
+    analysis: DeckCompositionAnalysis & ReturnType<typeof assessDeck>,
     recommendations: string[],
     params: DeckAnalysisParams,
     warnings?: DeckFetchWarnings
@@ -472,7 +477,7 @@ export class AnalyzeDeckCompositionTool {
       response += '\n';
     }
 
-    return response + this.formatPricesAndKeyCards(analysis);
+    return response + formatAssessment(analysis) + this.formatPricesAndKeyCards(analysis);
   }
 
   private formatWarnings(warnings?: DeckFetchWarnings): string {
@@ -585,7 +590,7 @@ export class AnalyzeDeckCompositionTool {
 
 function buildDeckReport(
   parsed: ReturnType<typeof parseDeckList>, fetch: FetchCardsMapResult,
-  analysis: DeckCompositionAnalysis, params: DeckAnalysisParams, recommendations: string[]
+  analysis: DeckCompositionAnalysis & ReturnType<typeof assessDeck>, params: DeckAnalysisParams, recommendations: string[]
 ) {
   const { sections, entries, diagnostics } = parsed;
   const unresolved: string[] = [];
@@ -608,6 +613,8 @@ function buildDeckReport(
   if (fetch.rateLimitError) warnings.push('Rate limit exceeded. Analysis is partial.');
   warnings.push(...diagnostics.map(d => 'Line ' + d.line + ': ' + d.message));
   return {
+    assessment: analysis.assessment,
+    ...(analysis.commander_bracket && { commander_bracket: analysis.commander_bracket }),
     ...(analysis.manaSources && { mana_sources: analysis.manaSources }),
     ...(analysis.landEstimate && { land_estimate: analysis.landEstimate }),
     cards, sections, diagnostics, warnings, unresolved, recommendations, role_counts: analysis.roles, synergy: analysis.synergy,

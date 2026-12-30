@@ -143,7 +143,20 @@ const deckPricing = {
     quantity: integer, savings_usd: numeric, query: text, reason: text,
   })),
 };
+const optionalScore = { type: ['integer', 'null'], minimum: 0, maximum: 100 };
+const grade = recordOf({ score: optionalScore, reason: text });
+const bracketSignal = recordOf({ name: text, quantity: integer, reason: text });
+const commanderBracket = recordOf({
+  floor: { type: 'integer', minimum: 1, maximum: 5 }, label: text, provisional: flag, guidance: text, denial_guide: text,
+  game_changers: arrayOf(recordOf({ name: text, quantity: integer, permanent_fast_mana: flag })),
+  mass_land_denial: arrayOf(bracketSignal), extra_turns: arrayOf(bracketSignal), reasons: strings,
+  combos: arrayOf(recordOf({ cards: strings, reason: text, source: text })),
+});
 const deckFields = {
+  assessment: recordOf({
+    archetype: text, basis: text, method: text, strength: optionalScore,
+    mana: grade, consistency: grade, interaction: grade, synergy: grade,
+  }),
   pricing: recordOf({ ...deckPricing, budget_usd: numeric, max_card_price: numeric }, Object.keys(deckPricing)),
   ...report, role_counts: counts, requested_cards: integer, total_cards: integer, mana_curve: counts,
   type_breakdown: counts, color_breakdown: counts, rarity_breakdown: counts,
@@ -161,7 +174,7 @@ const deckFields = {
   key_cards: arrayOf(recordOf({ name: text, reasons: strings })),
 };
 export const deckOutput = recordOf({
-  ...deckFields, format: text, strategy: text,
+  ...deckFields, format: text, strategy: text, commander_bracket: commanderBracket,
   mana_sources: manaSources,
   land_estimate: recordOf({ ...commanderEstimate.properties, dedicated_lands: integer }),
 }, Object.keys(deckFields));

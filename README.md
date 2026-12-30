@@ -407,6 +407,29 @@ The per-copy USD ceilings are $5 for `budget`, $15 for `moderate` (default) and 
 - Fixing favors direct mana abilities, untapped access and needed colors. Utility is inferred from Oracle text. Review life costs, entry conditions and other restrictions using the printing links. Fetches and conditional effects can be missed. Casting estimates still describe the submitted list.
 - `land_pricing` reports the searches, effective ceiling, quantity-weighted `known_usd` subtotal and `unfilled_slots`. Rows marked `unfilled` preserve the slot count when a suitable quote is missing. They have no price and are excluded from the subtotal.
 
+### Deck assessment
+
+`analyze_deck_composition` returns an `assessment` with an archetype, the evidence behind it and four scores. A supplied strategy takes precedence. Otherwise the tool checks known pairs, shared creature types, early creatures, interaction density, ramp and midrange patterns in that order. When none match it reports `unknown` and uses balanced targets.
+
+The following targets are project heuristics. Each component is rounded to 0–100. Strength is their equally weighted, rounded mean. It measures role coverage and does not predict wins, validate legality or set a Commander bracket.
+
+| Component | Calculation |
+| --- | --- |
+| Consistency | Nonland draw or tutor copies divided by a target of 10% of the list, or 15% for control and combo. A copy counts once. |
+| Interaction | Interaction copies divided by a target of 8% for aggro, 10% for combo, 20% for control and 12% otherwise. Both copy targets round up. |
+| Mana | Start at 100 and subtract the absolute land-count error as a percentage of the planner target. Use dedicated lands when the tailored Commander estimate is available. Average with the weakest modeled source coverage when available. |
+| Synergy | Percentage of distinct nonlands with a detected partner or a documented combo pairing. |
+
+Scores are `null` for unresolved cards, fuzzy matches, import diagnostics or insufficient size. Constructed lists need at least 60 active copies. Commander and Brawl require 100, Standard Brawl 60, with one or two marked leaders. These are assessment prerequisites only.
+
+### Commander bracket estimate
+
+With `format: "commander"`, `commander_bracket.floor` is the lowest bracket suggested by detected signals. A floor of 1 leaves both Exhibition and Battlecruiser open. Discuss intent, game pace and theme before choosing a bracket. Partial lists still show evidence with `provisional: true`.
+
+The local snapshot follows [Wizards’ December 14, 2026 update](https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-december-14-2026). It contains 59 Game Changers including 12 permanent fast mana cards. Brackets 1–2 allow none, bracket 3 allows three with no permanent fast mana, and bracket 4 allows six including up to three permanent fast mana cards. Exceeding either bracket 4 limit or detecting [mass land denial](https://magic.wizards.com/en/news/announcements/introducing-commander-brackets-beta) suggests bracket 5.
+
+Known two-card pairs and signals of multiple extra turns suggest at least bracket 4. The tool checks six curated pairs and links matches to [Commander Spellbook](https://commanderspellbook.com/). It uses card names and Oracle wording locally. Conditional effects, recurred turns and unlisted combos can change the assessment. Review the evidence and check for guidance updates before relying on the snapshot.
+
 ### Current deck cost and budget swaps
 
 `analyze_deck_composition` estimates the active deck's nonfoil USD cost. Quantities include commanders and mainboard copies. Inactive sections, shipping and tax are excluded. A set plus collector number selects a printing. Name-based lookups estimate the returned printing, which may have no quote. Finish annotations do not select foil or etched prices.
