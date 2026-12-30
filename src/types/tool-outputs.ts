@@ -154,6 +154,10 @@ const deckFields = {
   diagnostics: arrayOf(recordOf({ line: integer, message: text })),
   unresolved: strings, unpriced: strings,
   quotes: arrayOf(recordOf({ name: text, price: numeric, quantity: integer, evidence: text, specified: flag })),
+  synergy: recordOf({
+    distinct: integer, linked: integer,
+    cards: arrayOf(recordOf({ name: text, score: integer, partners: strings, reasons: strings, cautions: strings })),
+  }),
   key_cards: arrayOf(recordOf({ name: text, reasons: strings })),
 };
 export const deckOutput = recordOf({

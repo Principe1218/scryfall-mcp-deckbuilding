@@ -5,6 +5,7 @@ import { SynergyCard } from './types.js';
 
 export function generateSynergyExplanation(card: SynergyCard, focusOracle: string, cardOracle: string): string {
   if (card._combo_reason) return card._combo_reason;
+  if (card._fit_reason) return card._fit_reason;
   if (additionalUpkeep.test(focusOracle) && cardOracle.includes('beginning of your upkeep')) {
     return 'This trigger can repeat during additional upkeep steps, including any costs or drawbacks.';
   }

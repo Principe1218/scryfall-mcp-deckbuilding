@@ -1,5 +1,6 @@
 import { normalizeColorIdentity } from '../../utils/commander.js';
 export { normalizeColorIdentity } from '../../utils/commander.js';
+import { synergyProfile, type Mechanic } from '../../utils/card-synergy.js';
 import { comboQueries } from './combos.js';
 import { ScryfallCard } from '../../types/scryfall-api.js';
 import { cardOracleText, cardTypeLine } from '../../utils/card-faces.js';
@@ -439,6 +440,25 @@ export function buildSynergyQueries(
   return buildSynergyCandidates(focusCard, params).map(candidate => candidate.query);
 }
 
+const enablers: Partial<Record<Mechanic, string>> = {
+  'life gain sources': '(o:lifelink OR (o:gain o:life))',
+  'draw effects': 'o:"draw "',
+  'token makers': 'o:create o:"creature token"',
+  'sacrifice outlets': 'o:sacrifice o:"creature:"',
+  'instants and sorceries': '(t:instant OR t:sorcery)',
+  artifacts: 't:artifact',
+  'self-mill': 'o:mill',
+};
+
+function enablerQueries(focus: ScryfallCard, base: string) {
+  const queries: string[] = [];
+  for (const need of synergyProfile(focus).needs) {
+    const clause = enablers[need];
+    if (clause) queries.push(base + clause);
+  }
+  return queries;
+}
+
 export function buildSynergyCandidates(
   focusCard: ScryfallCard | null,
   params: Omit<SynergyParams, 'limit'>
@@ -470,6 +490,7 @@ export function buildSynergyCandidates(
   if (!synergyType || synergyType === 'archetype' || synergyType === 'mechanic') {
     const support = attackSupport(cardOracleText(focusCard), baseQuery);
     if (support.length) return support;
+    add('semantic', enablerQueries(focusCard, baseQuery));
   }
   add('semantic', getSemanticSynergies(focusCard, baseQuery));
   add('exact', getMechanicalSynergies(focusCard, baseQuery, synergyType));

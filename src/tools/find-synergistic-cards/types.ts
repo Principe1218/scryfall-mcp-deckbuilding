@@ -37,5 +37,6 @@ export interface SynergyQuery {
 export type SynergyCard = ScryfallCard & {
   _synergy_layer?: SynergyLayer;
   _synergy_query?: string;
+  _fit_reason?: string;
   _combo_reason?: string;
 };

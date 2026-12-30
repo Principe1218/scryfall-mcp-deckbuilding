@@ -12,7 +12,7 @@ import { Color, Rarity, ScryfallCard } from '../types/scryfall-api.js';
 import { normalizeLowercaseString } from '../utils/input-normalization.js';
 import { defaultDeckSize } from '../utils/deck-size.js';
 import { calculateLandCount } from './suggest-mana-base/planner.js';
-import { hasModalLandBack, isFrontFaceLand, cardManaValue, cardTypeLine } from '../utils/card-faces.js';
+import { hasModalLandBack, isFrontFaceLand, cardManaValue, cardOracleText, cardTypeLine } from '../utils/card-faces.js';
 import { DeckCardEntry, matchesPrintingName, MAX_DECK_LIST_BYTES, parseDeckList } from './deck-list.js';
 export { type DeckCardEntry, parseDeckListEntries } from './deck-list.js';
 import {
@@ -33,7 +33,7 @@ interface DeckAnalysisParams extends ReturnType<typeof budgetOptions> {
   strategy: string;
 }
 
-interface DeckCompositionAnalysis extends DeckBudget {
+interface DeckCompositionAnalysis extends DeckBudget, ReturnType<typeof identifyKeyCards> {
   roles: ReturnType<typeof emptyRoleCounts>;
   requestedCards: number;
   totalCards: number;
@@ -45,7 +45,6 @@ interface DeckCompositionAnalysis extends DeckBudget {
   colorBreakdown: Partial<Record<Color, number>>;
   rarityBreakdown: Partial<Record<Rarity, number>>;
   averageCMC: number;
-  keyCards: ReturnType<typeof identifyKeyCards>;
 }
 
 interface DeckFetchWarnings {
@@ -344,7 +343,7 @@ export class AnalyzeDeckCompositionTool {
       rarityBreakdown: {},
       averageCMC: 0,
       ...await deckBudget(this.scryfallClient, deckEntries, cardData, params),
-      keyCards: []
+      keyCards: [], synergy: { distinct: 0, linked: 0, cards: [] }
     };
 
     const resolved: { card: ScryfallCard; quantity: number; commander?: boolean }[] = [];
@@ -375,7 +374,7 @@ export class AnalyzeDeckCompositionTool {
       analysis.manaSources = analyzeSources(resolved)?.report;
       analysis.landEstimate = estimateFromDeck(resolved);
     }
-    analysis.keyCards = identifyKeyCards(resolved, params.strategy);
+    Object.assign(analysis, identifyKeyCards(resolved, params.strategy));
     analysis.averageCMC = nonlandCount > 0 ? totalCMC / nonlandCount : 0;
 
     return analysis;
@@ -572,7 +571,7 @@ export class AnalyzeDeckCompositionTool {
       response += 'USD price unavailable for ' + analysis.unpriced.join(', ') + '.\n\n';
     }
     
-    // Key cards
+    response += formatSynergy(analysis);
     if (analysis.keyCards.length > 0) {
       response += `⭐ **Key Cards:**\n`;
       for (const { name, reasons } of analysis.keyCards) {
@@ -611,7 +610,7 @@ function buildDeckReport(
   return {
     ...(analysis.manaSources && { mana_sources: analysis.manaSources }),
     ...(analysis.landEstimate && { land_estimate: analysis.landEstimate }),
-    cards, sections, diagnostics, warnings, unresolved, recommendations, role_counts: analysis.roles,
+    cards, sections, diagnostics, warnings, unresolved, recommendations, role_counts: analysis.roles, synergy: analysis.synergy,
     format: params.format, strategy: params.strategy, recommendations_omitted: unresolved.length > 0,
     requested_cards: analysis.requestedCards, total_cards: analysis.totalCards, mana_curve: analysis.manaCurve,
     type_breakdown: analysis.typeBreakdown, color_breakdown: analysis.colorBreakdown,
@@ -631,7 +630,8 @@ function formatImportNotes({ sections, diagnostics }: ReturnType<typeof buildDec
 }
 
 function emptyRoleCounts() {
-  return { ramp: 0, draw: 0, removal: 0, board_wipes: 0, protection: 0 };
+  return { ramp: 0, draw: 0, removal: 0, board_wipes: 0, protection: 0,
+    interaction: 0, recursion: 0, graveyard_hate: 0, engines: 0, finishers: 0 };
 }
 
 function countRoles(counts: ReturnType<typeof emptyRoleCounts>, card: ScryfallCard, quantity: number) {
@@ -640,6 +640,14 @@ function countRoles(counts: ReturnType<typeof emptyRoleCounts>, card: ScryfallCa
   if (roles.includes('card draw')) counts.draw += quantity;
   if (roles.includes('targeted removal')) counts.removal += quantity;
   if (roles.includes('board wipe')) counts.board_wipes += quantity;
+  const damage = roles.includes('direct damage') && /damage to (?:any target|target (?:creature|planeswalker))/i.test(cardOracleText(card));
+  if (damage || roles.some(role => ['counterspell', 'bounce', 'targeted removal', 'board wipe', 'graveyard hate'].includes(role))) {
+    counts.interaction += quantity;
+  }
+  if (roles.includes('recursion')) counts.recursion += quantity;
+  if (roles.includes('graveyard hate')) counts.graveyard_hate += quantity;
+  if (roles.includes('repeatable engine')) counts.engines += quantity;
+  if (roles.includes('finisher')) counts.finishers += quantity;
   if (roles.includes('protection')) counts.protection += quantity;
 }
 
@@ -658,4 +666,21 @@ function commanderAdvice(analysis: DeckCompositionAnalysis) {
       + '/36–38. A tailored estimate needs 100 cards with one marked commander and known mainboard spell mana values.'),
     ...(analysis.manaSources ? sourceSummary(analysis.manaSources) : []),
   ];
+}
+
+function formatSynergy(analysis: DeckCompositionAnalysis) {
+  const { interaction, recursion, graveyard_hate, engines, finishers } = analysis.roles;
+  let response = '**Estimated roles (copies, may overlap)**\n'
+    + 'Interaction ' + interaction + ', recursion ' + recursion + ', graveyard hate ' + graveyard_hate
+    + ', repeatable engines ' + engines + ', finishers ' + finishers + '.\n';
+  const { linked, distinct, cards } = analysis.synergy;
+  response += '**Mechanical synergy** — ' + linked + '/' + distinct
+    + ' distinct resolved cards have a potential partner. Scores count distinct partners, including conditional effects.\n';
+  for (const row of cards.slice(0, 5)) {
+    if (!row.score) break;
+    response += '• ' + row.name + ' (' + row.score + ') — ' + row.reasons.join(', ') + '. Examples: ' + row.partners.join(', ');
+    if (row.cautions.length) response += '. Check ' + row.cautions.join(', ');
+    response += '\n';
+  }
+  return response + '\n';
 }

@@ -1,6 +1,7 @@
 import { commanderContext, commanderInput, fitsIdentity } from '../utils/commander.js';
 import { cardOracleText } from '../utils/card-faces.js';
 import { synergyOutput } from '../types/tool-outputs.js';
+import { synergyProfile, supportFor } from '../utils/card-synergy.js';
 import { deckCard } from '../utils/deck-results.js';
 import { ScryfallClient } from '../services/scryfall-client.js';
 import { currentRequestSignal } from '../services/request-context.js';
@@ -230,7 +231,7 @@ export class FindSynergisticCardsTool {
       failedSearches += fallbackSearch.failedSearches;
     }
 
-    const finalResults = diversifyResults(allResults, params.limit);
+    const finalResults = rankMatches(allResults, focusCard, params);
 
     return this.formatResponse(params, focusCard, finalResults, queryCount, failedSearches, filteredPrintings);
   }
@@ -447,4 +448,28 @@ function synergyReport(
     cards, warnings, recommendations: cards.map(card => card.name), focus_card: params.focus_card,
     focus: focus ? deckCard(focus) : undefined, query_count: queries, failed_searches: failed, filtered_printings: filtered,
   };
+}
+
+// Preserve query diversity and upstream order as tie breakers within a fit level.
+function rankMatches(results: SynergyCard[], focus: ScryfallCard | null, params: ValidatedSynergyParams) {
+  const ordered = diversifyResults(results, results.length);
+  if (!focus || (params.synergy_type && !['mechanic', 'archetype'].includes(params.synergy_type))) {
+    return ordered.slice(0, params.limit);
+  }
+  const profile = synergyProfile(focus);
+  const ranked = ordered.map(card => {
+    const candidate = synergyProfile(card);
+    const reasons = [
+      ...supportFor(profile, candidate).map(label => 'Supports ' + focus.name + ' with ' + label + '.'),
+      ...supportFor(candidate, profile).map(label => 'Uses ' + label + ' from ' + focus.name + '.'),
+    ];
+    if (reasons.length) {
+      card._synergy_layer = 'semantic';
+      const warning = candidate.cautions.length ? ' Check ' + candidate.cautions.join(', ') + '.' : '';
+      card._fit_reason = reasons.join(' ') + warning;
+    }
+    return { card, score: reasons.length };
+  });
+  ranked.sort((a, b) => b.score - a.score);
+  return ranked.slice(0, params.limit).map(row => row.card);
 }
