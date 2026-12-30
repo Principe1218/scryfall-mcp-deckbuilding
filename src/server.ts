@@ -123,7 +123,7 @@ export class ScryfallMCPServer {
       new ValidateBrawlCommanderTool(this.scryfallClient),
       new BuildScryfallQueryTool(this.scryfallClient),
       new AnalyzeDeckCompositionTool(this.scryfallClient),
-      new SuggestManaBaseTool(),
+      new SuggestManaBaseTool(this.scryfallClient),
       new ShowCardSearchTool(this.scryfallClient),
     ]);
 

@@ -98,7 +98,7 @@ describe("buildSynergyQueries", () => {
   it.each([
     ["Clarion Conqueror", 3, "3", "3", 'o:"haste"'],
     ["Darksteel Colossus", 11, "11", "11", 'o:"defender"'],
-  ] as const)("keeps the same archetype searches for both printings of %s", (name, cmc, power, toughness, expected) => {
+  ] as const)("avoids inferring an archetype from stats on either printing of %s", (name, cmc, power, toughness, expected) => {
     const stats = { name, type_line: "Creature", cmc, power, toughness };
     const face = { object: "card_face" as const, ...stats };
     const params = { focus_card: name, synergy_type: "archetype", include_lands: true, arena_only: false };
@@ -106,7 +106,7 @@ describe("buildSynergyQueries", () => {
     const reversible = buildSynergyQueries(makeCard({
       name: name + " // " + name, layout: "reversible_card", type_line: undefined, cmc: undefined, card_faces: [face, face],
     }), params);
-    expect(regular.join(" ")).toContain(expected);
+    expect(regular.join(" ")).not.toContain(expected);
     expect(reversible).toEqual(regular);
   });
 

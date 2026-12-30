@@ -1,3 +1,4 @@
+import { commanderContext, commanderInput, fitsIdentity, identityOf, normalizeColorIdentity } from '../utils/commander.js';
 import { alternativesOutput } from '../types/tool-outputs.js';
 import { deckCard } from '../utils/deck-results.js';
 import type { ToolResponse } from '../types/mcp-registry.js';
@@ -13,6 +14,7 @@ import { normalizeLowercaseString, normalizeTrimmedString } from '../utils/input
 import { excludeLogicalCardFromQuery, isSameLogicalCard } from '../utils/card-identity.js';
 
 interface SearchAlternativesInput {
+  color_identity?: string;
   target_card: string;
   direction: string;
   format?: string;
@@ -33,6 +35,8 @@ export class SearchAlternativesTool {
   readonly inputSchema = {
     type: 'object' as const,
     properties: {
+      commander: commanderInput,
+      color_identity: { type: 'string', description: 'Allowed deck colors, e.g. BR, Rakdos or colorless. Commander defaults to target identity without a commander.' },
       target_card: {
         type: 'string',
         description: 'Card to find alternatives for'
@@ -85,6 +89,7 @@ export class SearchAlternativesTool {
    * Validate parameters
    */
   private validateParams(args: unknown): {
+    color_identity?: string;
     target_card: string;
     direction: string;
     format?: string;
@@ -98,6 +103,8 @@ export class SearchAlternativesTool {
     }
 
     const params = args as SearchAlternativesInput;
+    const identity = normalizeColorIdentity(params.color_identity);
+    if (params.color_identity !== undefined && !identity) throw new ValidationError('Invalid color identity.');
     const normalizedTargetCard = normalizeTrimmedString(params.target_card);
     const normalizedDirection = normalizeLowercaseString(params.direction);
     const normalizedFormat = normalizeLowercaseString(params.format);
@@ -122,17 +129,8 @@ export class SearchAlternativesTool {
       }
     }
 
-    if (params.max_price !== undefined) {
-      if (typeof params.max_price !== 'number' || params.max_price < 0) {
-        throw new ValidationError('Max price must be a non-negative number');
-      }
-    }
-
-    if (params.min_price !== undefined) {
-      if (typeof params.min_price !== 'number' || params.min_price < 0) {
-        throw new ValidationError('Min price must be a non-negative number');
-      }
-    }
+    validatePriceBound(params.max_price, 'Max');
+    validatePriceBound(params.min_price, 'Min');
 
     const preserveFunction = params.preserve_function ?? true;
     if (typeof preserveFunction !== 'boolean') {
@@ -143,6 +141,7 @@ export class SearchAlternativesTool {
 
     return {
       target_card: normalizedTargetCard,
+      color_identity: identity,
       direction: normalizedDirection,
       format: typeof normalizedFormat === 'string' ? normalizedFormat : undefined,
       max_price: params.max_price,
@@ -155,13 +154,15 @@ export class SearchAlternativesTool {
   async execute(args: unknown): Promise<ToolResponse> {
     try {
       // Validate parameters
-      const params = this.validateParams(args);
+      const context = await commanderContext(this.scryfallClient, args, 'search');
+      const params = this.validateParams(context.args);
 
       const resolution = await this.resolveTarget(params.target_card);
       if (!resolution) {
         const text = `Target card not found: "${params.target_card}". Please check the card name.`;
         return { content: [{ type: 'text', text }], isError: true };
       }
+      if (params.format === 'commander') params.color_identity ??= identityOf(resolution.card);
       return await this.searchCandidates(params, resolution);
     } catch (error) {
       // Handle validation errors
@@ -234,7 +235,7 @@ export class SearchAlternativesTool {
 
     // Check the displayed printing against the same bounds as the query.
     const eligible = results.data.filter(card =>
-      !isSameLogicalCard(card, targetCard) &&
+      fitsIdentity(card, params.color_identity) && !isSameLogicalCard(card, targetCard) &&
       matchesPrice(card, params.direction, targetPrice, minPrice, maxPrice));
     const alternatives = primary ? rankAlternatives(eligible, targetRoles, targetCard) : eligible;
     const filteredResults = {
@@ -292,6 +293,7 @@ export class SearchAlternativesTool {
    * Build search query for finding alternatives
    */
   private buildAlternativesQuery(targetCard: ScryfallCard, params: {
+    color_identity?: string;
     direction: string;
     format?: string;
     max_price?: number;
@@ -303,6 +305,10 @@ export class SearchAlternativesTool {
     // Add format constraint
     if (params.format) {
       query += `f:${params.format} `;
+    }
+
+    if (params.color_identity) {
+      query += params.color_identity === 'c' ? 'ci:c ' : 'ci<=' + params.color_identity + ' ';
     }
 
     // Add coarse type and mana-value constraints if requested.
@@ -360,6 +366,12 @@ export class SearchAlternativesTool {
       default:
         return 'name';
     }
+  }
+}
+
+function validatePriceBound(price: unknown, label: 'Max' | 'Min'): void {
+  if (price !== undefined && (typeof price !== 'number' || price < 0)) {
+    throw new ValidationError(label + ' price must be a non-negative number');
   }
 }
 

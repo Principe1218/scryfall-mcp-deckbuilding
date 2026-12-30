@@ -6,6 +6,7 @@ import {
 } from './types.js';
 
 const BASIC_NAMES = {
+  C: 'Wastes',
   W: 'Plains',
   U: 'Island',
   B: 'Swamp',

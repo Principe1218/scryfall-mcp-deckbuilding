@@ -1,3 +1,5 @@
+import type { ScryfallClient } from '../services/scryfall-client.js';
+import { commanderContext, commanderInput } from '../utils/commander.js';
 import { manaOutput } from '../types/tool-outputs.js';
 import { defaultDeckSize } from '../utils/deck-size.js';
 import { validateCount } from '../utils/validators.js';
@@ -31,9 +33,10 @@ export class SuggestManaBaseTool {
   readonly inputSchema = {
     type: 'object' as const,
     properties: {
+      commander: commanderInput,
       color_requirements: {
         type: 'string',
-        description: 'Color requirements (e.g., "WU", "RBG", "WUBRG")'
+        description: 'Color requirements (e.g., WU, RBG, WUBRG or C for colorless)'
       },
       deck_size: {
         type: 'integer',
@@ -81,8 +84,10 @@ export class SuggestManaBaseTool {
         description: 'Color intensity requirements (1-10 scale)'
       }
     },
-    required: ['color_requirements']
+    anyOf: [{ required: ['color_requirements'] }, { required: ['commander'] }]
   };
+
+  constructor(private readonly scryfallClient?: ScryfallClient) {}
 
   private validateColors(value: unknown): string {
     const normalizedColorRequirements = normalizeTrimmedString(value);
@@ -92,9 +97,10 @@ export class SuggestManaBaseTool {
 
     const validColors = new Set(['W', 'U', 'B', 'R', 'G']);
     const colors = normalizedColorRequirements.toUpperCase();
+    if (colors === 'C') return colors;
     for (const color of colors) {
       if (!validColors.has(color)) {
-        throw new ValidationError(`Invalid color: ${color}. Use W, U, B, R, G`);
+        throw new ValidationError(`Invalid color: ${color}. Use W, U, B, R, G or C alone`);
       }
     }
     return [...new Set(colors)].join('');
@@ -184,13 +190,10 @@ export class SuggestManaBaseTool {
     };
   }
 
-  execute(args: unknown) {
-    return Promise.resolve(this.plan(args));
-  }
-
-  private plan(args: unknown) {
+  async execute(args: unknown) {
     try {
-      const params = this.validateParams(args);
+      const context = await commanderContext(this.scryfallClient, args, 'mana');
+      const params = this.validateParams(context.args);
       const landCount = calculateLandCount(params);
       const colorDistribution = calculateColorDistribution(params, landCount);
       const landRecommendations = generateLandRecommendations(params, colorDistribution);

@@ -61,9 +61,16 @@ describe('player questions with mandatory qualifiers', () => {
     expect(r.searchCards).not.toHaveBeenCalled();
   });
 
+  it('tests a literal keyword fallback without dropping the creature requirement', async () => {
+    const r = await build('creatures with ninjutsu', { test_query: true });
+    expect(r.text).toContain('Partial interpretation');
+    expect(r.query).toContain('t:creature');
+    expect(r.query).toContain('o:ninjutsu');
+    expect(r.searchCards).toHaveBeenCalledWith({ query: r.query, limit: 1 });
+  });
+
   it.each([
     ['rare blue instants', 'rare'],
-    ['creatures with ninjutsu', 'ninjutsu'],
     ['blue creatures, preferably with landfall', 'landfall'],
     ['artifacts that produce mana', 'produce mana'],
   ])('identifies unhandled words in %s even with explanations disabled', async (input, missing) => {

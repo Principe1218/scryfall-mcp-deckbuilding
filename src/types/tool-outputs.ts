@@ -15,7 +15,7 @@ const printingFields = ['id', 'name', 'lang', 'set', 'collector_number', 'scryfa
 export const cardOutput = {
   type: 'object',
   properties: {
-    ...printing, type_line: text, mana_cost: text, oracle_text: text, power: text, toughness: text,
+    ...printing, fuzzy: flag, type_line: text, mana_cost: text, oracle_text: text, power: text, toughness: text,
     rarity: text, set_name: text, arena_id: integer, prices, price_fetched_at: text, legalities,
     image_url: text, color_identity: strings, games: strings,
   },
@@ -116,7 +116,7 @@ const row = recordOf({
 }, ['name', 'quantity', 'line', 'tags', 'annotations']);
 const rows = arrayOf(row);
 const deckFields = {
-  ...report, requested_cards: integer, total_cards: integer, mana_curve: counts,
+  ...report, role_counts: counts, requested_cards: integer, total_cards: integer, mana_curve: counts,
   type_breakdown: counts, color_breakdown: counts, rarity_breakdown: counts,
   playable_land_sources: integer, average_cmc: numeric, recommendations_omitted: flag,
   cards: arrayOf(recordOf({ ...deckCard.properties, requested_name: text, quantity: integer, commander: flag },

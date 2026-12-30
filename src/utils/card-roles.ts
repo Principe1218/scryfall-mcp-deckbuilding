@@ -24,7 +24,9 @@ const roleNames = Object.keys(roles) as CardRole[];
 
 export function cardRoles(card: ScryfallCard): CardRole[] {
   const text = cardOracleText(card).toLowerCase();
-  const matches = roleNames.filter(role => roles[role].pattern.test(text));
+  // Replacement effects and trigger conditions mention a draw without providing one.
+  const drawEffects = text.replaceAll(/\b(?:would|whenever you|when you|opponents?) draw\b/g, '');
+  const matches = roleNames.filter(role => roles[role].pattern.test(role === 'card draw' ? drawEffects : text));
   // A search for a land is not evidence of an unrestricted tutor.
   return matches.filter(role => role !== 'tutor' || !matches.includes('land ramp'));
 }

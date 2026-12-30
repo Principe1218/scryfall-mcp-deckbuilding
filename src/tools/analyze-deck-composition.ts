@@ -1,3 +1,4 @@
+import { functionalRoles } from '../utils/card-roles.js';
 import { deckOutput } from '../types/tool-outputs.js';
 import { deckCard, fuzzyWarnings } from '../utils/deck-results.js';
 import { identifyKeyCards } from './key-cards.js';
@@ -40,6 +41,7 @@ interface PriceEntry {
 }
 
 interface DeckCompositionAnalysis {
+  roles: ReturnType<typeof emptyRoleCounts>;
   requestedCards: number;
   totalCards: number;
   manaCurve: Record<number, number>;
@@ -354,6 +356,7 @@ export class AnalyzeDeckCompositionTool {
    */
   private analyzeComposition(deckEntries: DeckCardEntry[], cardData: Map<string, ScryfallCard>, strategy: string): DeckCompositionAnalysis {
     const analysis: DeckCompositionAnalysis = {
+      roles: emptyRoleCounts(),
       requestedCards: deckEntries.reduce((sum, entry) => sum + entry.quantity, 0),
       totalCards: 0,
       manaCurve: {},
@@ -392,6 +395,7 @@ export class AnalyzeDeckCompositionTool {
       
       resolved.push({ card, quantity, commander: entry.commander });
       this.recordCardDetails(analysis, card, quantity);
+      countRoles(analysis.roles, card, quantity);
       this.recordPrice(analysis, card, entry);
     }
     
@@ -417,7 +421,30 @@ export class AnalyzeDeckCompositionTool {
       recommendations.push('🏰 Mana curve too low for control - consider more high-impact cards');
     }
     
-    // Land count recommendations
+    if (format === 'commander') {
+      recommendations.push(...commanderAdvice(analysis));
+    } else {
+      this.addBalanceAdvice(analysis, params, recommendations);
+    }
+
+    // Color balance recommendations
+    const colorCount = Object.keys(analysis.colorBreakdown).length;
+    if (colorCount > 3) {
+      recommendations.push('🎨 Consider focusing on fewer colors for better consistency');
+    }
+
+    // Expensive cards warning
+    const expensive = analysis.quotes.filter(card => card.price > 5);
+    if (expensive.length > 5) {
+      const totalCost = expensive.reduce((sum, card) => sum + (card.price * card.quantity), 0);
+      recommendations.push(`💰 Deck contains ${expensive.length} expensive cards (total: $${totalCost.toFixed(2)})`);
+    }
+
+    return recommendations;
+  }
+
+  private addBalanceAdvice(analysis: DeckCompositionAnalysis, params: DeckAnalysisParams, recommendations: string[]) {
+    const { strategy, format } = params;
     const landCount = analysis.playableLandSources;
     // Short lists are partial builds below the planner's minimum deck size.
     const expectedLands = calculateLandCount({
@@ -442,21 +469,6 @@ export class AnalyzeDeckCompositionTool {
     } else if (strategy === 'control' && creatureCount > totalNonLands * 0.3) {
       recommendations.push('🛡️ Control decks typically want fewer creatures');
     }
-    
-    // Color balance recommendations
-    const colorCount = Object.keys(analysis.colorBreakdown).length;
-    if (colorCount > 3) {
-      recommendations.push('🎨 Consider focusing on fewer colors for better consistency');
-    }
-    
-    // Expensive cards warning
-    const expensive = analysis.quotes.filter(card => card.price > 5);
-    if (expensive.length > 5) {
-      const totalCost = expensive.reduce((sum, card) => sum + (card.price * card.quantity), 0);
-      recommendations.push(`💰 Deck contains ${expensive.length} expensive cards (total: $${totalCost.toFixed(2)})`);
-    }
-    
-    return recommendations;
   }
 
   /**
@@ -469,6 +481,8 @@ export class AnalyzeDeckCompositionTool {
     warnings?: DeckFetchWarnings
   ): string {
     let response = '**Deck Composition Analysis**\n\n';
+    const sizeWarning = commanderSizeWarning(params.format, analysis.requestedCards);
+    if (sizeWarning) response += sizeWarning + '\n\n';
     response += this.formatWarnings(warnings);
     response += this.formatOverview(analysis, params);
     response += this.formatDistributions(analysis);
@@ -616,10 +630,12 @@ function buildDeckReport(
     }
   }
   const warnings = fuzzyWarnings(fetch.fuzzyResolutions);
+  const sizeWarning = commanderSizeWarning(params.format, analysis.requestedCards);
+  if (sizeWarning) warnings.unshift(sizeWarning);
   if (fetch.rateLimitError) warnings.push('Rate limit exceeded. Analysis is partial.');
   warnings.push(...diagnostics.map(d => 'Line ' + d.line + ': ' + d.message));
   return {
-    cards, sections, diagnostics, warnings, unresolved, recommendations,
+    cards, sections, diagnostics, warnings, unresolved, recommendations, role_counts: analysis.roles,
     format: params.format, strategy: params.strategy, recommendations_omitted: unresolved.length > 0,
     requested_cards: analysis.requestedCards, total_cards: analysis.totalCards, mana_curve: analysis.manaCurve,
     type_breakdown: analysis.typeBreakdown, color_breakdown: analysis.colorBreakdown,
@@ -635,4 +651,31 @@ function formatImportNotes({ sections, diagnostics }: ReturnType<typeof buildDec
     if (count) notes.push(zone + ': ' + count + ' excluded from analysis.');
   }
   return notes.length ? '\n**Import notes**\n' + notes.join('\n') + '\n' : '';
+}
+
+function emptyRoleCounts() {
+  return { ramp: 0, draw: 0, removal: 0, board_wipes: 0, protection: 0 };
+}
+
+function countRoles(counts: ReturnType<typeof emptyRoleCounts>, card: ScryfallCard, quantity: number) {
+  const roles = functionalRoles(card);
+  if (roles.includes('land ramp') || roles.includes('mana production')) counts.ramp += quantity;
+  if (roles.includes('card draw')) counts.draw += quantity;
+  if (roles.includes('targeted removal')) counts.removal += quantity;
+  if (roles.includes('board wipe')) counts.board_wipes += quantity;
+  if (roles.includes('protection')) counts.protection += quantity;
+}
+
+function commanderSizeWarning(format: string | undefined, size: number) {
+  if (format !== 'commander' || size === 100) return;
+  return 'Commander deck size: ' + size + '/100 cards including commanders. Check the list before adjusting lands.';
+}
+
+function commanderAdvice(analysis: DeckCompositionAnalysis) {
+  const { ramp, draw, removal, board_wipes, protection } = analysis.roles;
+  return [
+    'Commander guidelines (estimated counts / typical range, adjust for strategy):',
+    'Ramp ' + ramp + '/10–12, draw ' + draw + '/10–12, targeted removal ' + removal + '/8–10.',
+    'Board wipes ' + board_wipes + '/2–3, protection ' + protection + '/3–5, playable lands ' + analysis.playableLandSources + '/36–38.',
+  ];
 }

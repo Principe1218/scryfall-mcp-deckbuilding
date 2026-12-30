@@ -1,3 +1,4 @@
+import { isCardName } from '../services/card-lookup.js';
 import { ScryfallClient } from '../services/scryfall-client.js';
 import { 
   validateGetCardParams, 
@@ -88,8 +89,12 @@ export class GetCardTool {
       }
 
       // Format detailed card information
-      const structuredContent = formatCard(card, params.include_image, params.face);
-      const responseText = formatCardDetails(card, structuredContent);
+      const requested = sanitizedIdentifier.toLowerCase();
+      const names = [card, ...card.card_faces ?? []].flatMap(face => [face.name, face.printed_name]);
+      const fuzzy = isCardName(sanitizedIdentifier) && !names.some(name => name?.toLowerCase() === requested);
+      const structuredContent = { ...formatCard(card, params.include_image, params.face), fuzzy };
+      const notice = fuzzy ? 'Fuzzy match: ' + sanitizedIdentifier + ' -> ' + card.name + '\n\n' : '';
+      const responseText = notice + formatCardDetails(card, structuredContent);
 
       return {
         structuredContent,
@@ -102,60 +107,30 @@ export class GetCardTool {
       };
 
     } catch (error) {
-      // Handle different error types
-      if (error instanceof ValidationError) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Validation error: ${error.message}`
-            }
-          ],
-          isError: true
-        };
-      }
-
-      if (error instanceof RateLimitError) {
-        const retry = error.retryAfter ? ` Retry after ${error.retryAfter}s.` : '';
-        return {
-          content: [{ type: 'text', text: `Rate limit exceeded.${retry} Please wait and try again.` }],
-          isError: true
-        };
-      }
-
-      if (error instanceof ScryfallAPIError) {
-        let errorMessage = `Scryfall API error: ${error.message}`;
-        
-        if (error.status === 404) {
-          errorMessage = `Card not found: "${(args as GetCardParams)?.identifier ?? 'unknown'}". Check the card name, set code, or ID.`;
-        } else if (error.status === 422) {
-          errorMessage = `Invalid card identifier format. Use card name, "SET/NUMBER", or Scryfall UUID.`;
-        } else if (error.status === 429) {
-          errorMessage = 'Rate limit exceeded. Please wait a moment and try again.';
-        }
-
-        return {
-          content: [
-            {
-              type: 'text',
-              text: errorMessage
-            }
-          ],
-          isError: true
-        };
-      }
-
-      // Generic error handling with enhanced context
-      const errorDetails = this.formatGenericError(error, args as GetCardParams);
       return {
-        content: [
-          {
-            type: 'text',
-            text: errorDetails
-          }
-        ],
+        content: [{ type: 'text', text: this.lookupErrorMessage(error, args as GetCardParams) }],
         isError: true
       };
+    }
+  }
+
+  private lookupErrorMessage(error: unknown, params?: GetCardParams): string {
+    if (error instanceof ValidationError) return 'Validation error: ' + error.message;
+    if (error instanceof RateLimitError) {
+      const retry = error.retryAfter ? ' Retry after ' + error.retryAfter + 's.' : '';
+      return 'Rate limit exceeded.' + retry + ' Please wait and try again.';
+    }
+    if (!(error instanceof ScryfallAPIError)) return this.formatGenericError(error, params);
+
+    switch (error.status) {
+      case 404:
+        return 'Card not found: "' + (params?.identifier ?? 'unknown') + '". Check the card name, set code, or ID.';
+      case 422:
+        return 'Invalid card identifier format. Use card name, "SET/NUMBER", or Scryfall UUID.';
+      case 429:
+        return 'Rate limit exceeded. Please wait a moment and try again.';
+      default:
+        return 'Scryfall API error: ' + error.message;
     }
   }
 

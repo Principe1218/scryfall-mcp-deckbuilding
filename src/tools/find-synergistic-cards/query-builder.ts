@@ -1,6 +1,8 @@
+import { normalizeColorIdentity } from '../../utils/commander.js';
+export { normalizeColorIdentity } from '../../utils/commander.js';
 import { comboQueries } from './combos.js';
 import { ScryfallCard } from '../../types/scryfall-api.js';
-import { cardManaValue, cardOracleText, cardTypeLine } from '../../utils/card-faces.js';
+import { cardOracleText, cardTypeLine } from '../../utils/card-faces.js';
 import { SynergyLayer, SynergyParams, SynergyQuery } from './types.js';
 
 function extractCreatureTypes(typeLine: string): string[] {
@@ -118,54 +120,6 @@ function getColorName(colorCode: string): string {
   };
 
   return colorMap[colorCode.toUpperCase()] || colorCode;
-}
-
-export function normalizeColorIdentity(value: string | undefined): string | undefined {
-  if (!value?.trim()) {
-    return undefined;
-  }
-
-  const normalized = value.trim().toLowerCase();
-  if (normalized === 'c' || normalized === 'colorless') return 'c';
-
-  const namedIdentities: Record<string, string> = {
-    white: 'w',
-    blue: 'u',
-    black: 'b',
-    red: 'r',
-    green: 'g',
-    azorius: 'wu',
-    dimir: 'ub',
-    rakdos: 'br',
-    gruul: 'rg',
-    selesnya: 'gw',
-    orzhov: 'wb',
-    izzet: 'ur',
-    golgari: 'bg',
-    boros: 'rw',
-    simic: 'gu',
-    esper: 'wub',
-    grixis: 'ubr',
-    jund: 'brg',
-    naya: 'rgw',
-    bant: 'gwu',
-    abzan: 'wbg',
-    jeskai: 'urw',
-    sultai: 'bgu',
-    mardu: 'rwb',
-    temur: 'gur',
-  };
-
-  const colors = new Set<string>();
-  for (const word of normalized.split(/[^a-z]+/)) {
-    const symbols = Object.hasOwn(namedIdentities, word) ? namedIdentities[word] : word;
-    if (!/^[wubrg]+$/.test(symbols)) continue;
-    for (const color of symbols) colors.add(color);
-  }
-
-  return colors.size > 0
-    ? [...colors].sort((a, b) => 'wubrg'.indexOf(a) - 'wubrg'.indexOf(b)).join('')
-    : undefined;
 }
 
 export function resolveColorIdentityConstraint(
@@ -342,25 +296,27 @@ function getThemeBasedSynergies(theme: string, baseQuery: string, synergyType?: 
   return queries.filter(q => q.trim().length > 0);
 }
 
-function getCreatureSynergies(focusCard: ScryfallCard, oracleText: string, baseQuery: string): string[] {
-  const queries: string[] = [];
-  // Compare the card's mana value to its front characteristics, including face-only printings.
-  const front = focusCard.card_faces?.[0] ?? focusCard;
-  const power = Number.parseInt(front.power ?? '0', 10);
-  const toughness = Number.parseInt(front.toughness ?? '0', 10);
-
-  if (power >= 3 && cardManaValue(focusCard) <= 3) {
-    queries.push(`${baseQuery}(o:"haste" OR o:"attack" OR o:"combat")`);
+function attackSupport(oracle: string, base: string): SynergyQuery[] {
+  const trigger = /\bwhenever [^\n,.]{1,60} attacks?\b(?: you)?/i.exec(oracle);
+  if (!trigger || /opponent|attacks? you/i.test(trigger[0])) return [];
+  const support: SynergyQuery[] = [];
+  function add(query: string, pattern: RegExp, reason: string) {
+    support.push({
+      query: base + query, layer: 'semantic', reason,
+      matchesPartner: card => pattern.test(cardOracleText(card)),
+    });
   }
-
-  if (toughness >= 4) {
-    queries.push(`${baseQuery}(o:"defender" OR o:"vigilance" OR o:"prevent")`);
+  add('(o:"additional combat phase" OR o:"extra combat phase")', additionalCombat, 'Extra combat phases can trigger attack abilities again.');
+  add('(o:"have haste" OR o:"gain haste" OR o:"gains haste")',
+    /\b(?:creatures? you control|target creature)[^.\n]{0,60}\b(?:have|gains?) haste/i,
+    'Grants haste so newly played creatures can attack immediately.');
+  if (/creature you control attacks/i.test(trigger[0])) {
+    add('o:create o:"creature token"', /\bcreate [^.\n]{1,120}creature tokens?\b/i,
+      'Creates more potential attackers. Tokens entering attacking must attack in a later combat to trigger this ability.');
+    add('o:"creatures you control get +"', /creatures you control get \+/i,
+      'Strengthens a wide board of attackers.');
   }
-
-  if (oracleText.includes('when')) {
-    queries.push(`${baseQuery}(o:"enters" OR o:"leaves" OR o:"sacrifice")`);
-  }
-  return queries;
+  return support;
 }
 
 function getArchetypeSynergies(focusCard: ScryfallCard, baseQuery: string): string[] {
@@ -382,10 +338,6 @@ function getArchetypeSynergies(focusCard: ScryfallCard, baseQuery: string): stri
     if (oracleText.includes('draw')) {
       queries.push(`${baseQuery}(o:"draw" OR o:"card advantage")`);
     }
-  }
-
-  if (types.includes('creature')) {
-    queries.push(...getCreatureSynergies(focusCard, oracleText, baseQuery));
   }
 
   if (types.includes('enchantment')) {
@@ -515,6 +467,10 @@ export function buildSynergyCandidates(
     return candidates;
   }
 
+  if (!synergyType || synergyType === 'archetype' || synergyType === 'mechanic') {
+    const support = attackSupport(cardOracleText(focusCard), baseQuery);
+    if (support.length) return support;
+  }
   add('semantic', getSemanticSynergies(focusCard, baseQuery));
   add('exact', getMechanicalSynergies(focusCard, baseQuery, synergyType));
   add('exact', buildOracleDerivedQueries(focusCard, baseQuery));

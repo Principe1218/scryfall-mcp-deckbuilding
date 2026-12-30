@@ -1,3 +1,4 @@
+import { commanderContext, commanderInput, fitsIdentity } from '../utils/commander.js';
 import { cardOracleText } from '../utils/card-faces.js';
 import { synergyOutput } from '../types/tool-outputs.js';
 import { deckCard } from '../utils/deck-results.js';
@@ -51,6 +52,7 @@ export class FindSynergisticCardsTool {
   readonly inputSchema = {
     type: 'object' as const,
     properties: {
+      commander: commanderInput,
       focus_card: {
         type: 'string',
         description: 'Card name or theme to build around'
@@ -96,7 +98,7 @@ export class FindSynergisticCardsTool {
         description: 'Restrict results to this color identity (for example "UR", "Izzet", or "blue red")'
       }
     },
-    required: ['focus_card']
+    anyOf: [{ required: ['focus_card'] }, { required: ['commander'] }]
   };
 
   constructor(private readonly scryfallClient: ScryfallClient) {}
@@ -166,9 +168,10 @@ export class FindSynergisticCardsTool {
   async execute(args: unknown) {
     try {
       // Validate parameters
-      const params = this.validateParams(args);
+      const context = await commanderContext(this.scryfallClient, args, 'synergy');
+      const params = this.validateParams(context.args);
 
-      const focusCard = await this.resolveFocus(params.focus_card);
+      const focusCard = context.card?.name === params.focus_card ? context.card : await this.resolveFocus(params.focus_card);
       return await this.searchCandidates(params, focusCard);
     } catch (error) {
       let text: string;
@@ -423,21 +426,7 @@ export class FindSynergisticCardsTool {
       return false;
     }
 
-    if (constraints.colorIdentity) {
-      if (constraints.colorIdentity === 'c') {
-        return card.color_identity?.length === 0;
-      }
-
-      const allowed = new Set(constraints.colorIdentity.split(''));
-      const cardIdentity = normalizeColorIdentity((card.color_identity || []).join('')) ?? '';
-      for (const color of cardIdentity) {
-        if (!allowed.has(color)) {
-          return false;
-        }
-      }
-    }
-
-    return true;
+    return fitsIdentity(card, constraints.colorIdentity);
   }
 }
 

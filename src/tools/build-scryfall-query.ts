@@ -116,11 +116,13 @@ export class BuildScryfallQueryTool {
       }
       
       // Parse natural language
-      const parsed = this.parser.parse(sanitizedQuery, {
+      const context = {
         targetFormat: params.format,
         optimizationStrategy: params.optimize_for,
         maxResults: params.max_results
-      });
+      };
+      const parsed = this.parser.parse(sanitizedQuery, context);
+      const fallback = applyKeywordFallback(parsed, sanitizedQuery, this.parser);
       
       // A structured filter can supply the entire primary query. In that case
       // the preference is the only natural language we could interpret.
@@ -137,11 +139,12 @@ export class BuildScryfallQueryTool {
         format: params.format,
         max_results: params.max_results,
         price_budget: params.price_budget,
-        test_query: params.test_query && !parsed.unmatched?.length,
-        include_alternatives: params.include_alternatives,
+        test_query: params.test_query && (!parsed.unmatched?.length || !!fallback),
+        include_alternatives: params.include_alternatives && !fallback,
       };
       
       const buildResult = await this.queryBuilder.build(parsed, buildOptions);
+      if (fallback) buildResult.preferenceWarning = fallback;
       const testResult = params.test_query ? (buildResult.testSummary ?? null) : null;
       
       // Format response
@@ -149,7 +152,8 @@ export class BuildScryfallQueryTool {
         buildResult,
         testResult,
         params,
-        parsed
+        parsed,
+        fallback
       );
       
       return {
@@ -214,10 +218,12 @@ export class BuildScryfallQueryTool {
     buildResult: BuildResult,
     testResult: QueryTestSummary | null,
     params: BuildQueryParams,
-    parsed: ParsedQuery
+    parsed: ParsedQuery,
+    fallback?: string
   ): string {
     let response = `**Generated Scryfall Query:**\n\`${buildResult.query}\`\n\n`;
-    response += this.formatVerification(parsed.unmatched, testResult, params);
+    if (fallback) response += '**Partial interpretation.** ' + (params.test_query ? '' : 'No search was run. ');
+    response += this.formatVerification(fallback ? undefined : parsed.unmatched, testResult, params);
 
     // Add explanation if requested
     if (params.explain_mapping) {
@@ -406,4 +412,33 @@ export class BuildScryfallQueryTool {
       isError: true
     };
   }
+}
+
+// Only add literal terms from a known vocabulary. Arbitrary unmatched text
+// can contain exclusions, preferences or Scryfall syntax.
+const fallbackKeywords = new Set([
+  'infect', 'ninjutsu', 'toxic', 'proliferate', 'afflict', 'annihilator', 'goad', 'surveil',
+  'trample', 'haste', 'flying', 'vigilance', 'lifelink', 'deathtouch', 'hexproof', 'menace',
+]);
+
+function applyKeywordFallback(parsed: ParsedQuery, text: string, parser: NaturalLanguageParser) {
+  if (!parsed.unmatched?.length || parsed.preferred || /\b(?:without|not|except|preferably|excluding)\b/i.test(text)) return;
+  const grant = /\b(?:give|gives|grant|grants) (?:your |target )?creatures? ([a-z]+)\s*[?.]?$/i.exec(text);
+  const keyword = (grant?.[1] ?? parsed.unmatched[0]).toLowerCase();
+  if (!fallbackKeywords.has(keyword)) return;
+  if (grant) {
+    // The creature is the recipient, so don't constrain the source to t:creature.
+    const base = parser.parse(text.slice(0, grant.index).trim() || 'cards', parsed.context);
+    if (base.unmatched?.length) return;
+    const terms = ['gain', 'gains', 'have', 'has'].map(verb => ({
+      ability: verb + ' ' + keyword, choiceGroup: -1, confidence: 0.45,
+    }));
+    const unmatched = parsed.unmatched;
+    Object.assign(parsed, base, { unmatched, abilities: [...base.abilities, ...terms] });
+  } else {
+    if (parsed.unmatched.length !== 1 || /\bor\b/i.test(text)) return;
+    parsed.abilities.push({ ability: keyword, confidence: 0.45 });
+  }
+  parsed.confidence = 0.45;
+  return 'Oracle text fallback for ' + keyword + '. Review the matches for the intended effect.';
 }
