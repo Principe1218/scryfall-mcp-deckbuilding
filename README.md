@@ -380,6 +380,27 @@ Both the planner and `analyze_deck_composition` with `format: "commander"` retur
 - **Casting** uses 4,096 reproducible simulated draws for complete libraries of 99 cards or 98 with partners. Each probability estimates whether the lands can pay the full printed front cost on curve, assuming the spell is available. A land pays one mana, and a tapped land must be played before the casting turn. The model assumes optimal sequencing and ignores mulligans, ramp, fetching, spending restrictions and alternate costs. It treats spell/land modal cards as available lands and conditional tapped lands as tapped.
 - The casting model covers turns 1–7, generic costs, ordinary colored and colorless symbols, and two-color hybrid symbols. Later fixed costs still contribute pip weights. Missing costs, variable costs, snow, Phyrexian and two-brid symbols are skipped. Partial lists show demand and source counts without casting probabilities.
 
+#### Named Commander lands
+
+`suggest_mana_base` looks up paper printings when a Commander plan has fixing or utility slots. Use `named_lands: true` to price a basics-only plan or `named_lands: false` for categories without land searches. Other formats retain their existing categories.
+
+```json
+{
+  "format": "commander",
+  "color_requirements": "BR",
+  "budget": "budget",
+  "max_price": 2,
+  "special_requirements": ["utility_lands"]
+}
+```
+
+The per-copy USD ceilings are $5 for `budget`, $15 for `moderate` (default) and $50 for `expensive`. `no_limit` removes the tier ceiling. An optional `max_price` enables named lands and can lower the ceiling. These limits apply to each printing. The package subtotal can exceed them.
+
+- The tool samples up to 175 basics and 175 nonbasics through cached Scryfall searches. It checks paper availability, Commander legality, color identity and nonfoil USD quotes. A paper listing does not establish seller inventory. Prices exclude shipping and tax.
+- Treat the result as a replacement for the dedicated land slots. Keep one copy of each recommended nonbasic across the whole package. The plan can repeat ordinary basics and Wastes. It does not subtract owned cards or lands already in the deck.
+- Fixing favors direct mana abilities, untapped access and needed colors. Utility is inferred from Oracle text. Review life costs, entry conditions and other restrictions using the printing links. Fetches and conditional effects can be missed. Casting estimates still describe the submitted list.
+- `land_pricing` reports the searches, effective ceiling, quantity-weighted `known_usd` subtotal and `unfilled_slots`. Rows marked `unfilled` preserve the slot count when a suitable quote is missing. They have no price and are excluded from the subtotal.
+
 ## Claude Desktop Integration
 
 Add the built stdio entrypoint to your Claude Desktop configuration.

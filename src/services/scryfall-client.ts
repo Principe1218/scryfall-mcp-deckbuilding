@@ -88,8 +88,8 @@ export class ScryfallClient {
   private readonly inFlightCollections = new Map<string, SharedRequest<Map<string, ScryfallCard | null>>>();
   private readonly inFlightSearchPages = new Map<string, SharedRequest<ScryfallSearchResponse>>();
   private readonly inFlightSets = new Map<string, SharedRequest<ScryfallSet[]>>();
-  private rateLimiter: RateLimiter;
-  private cache: CacheService;
+  private readonly rateLimiter: RateLimiter;
+  private readonly cache: CacheService;
   private readonly ownsRateLimiter: boolean;
   private readonly ownsCache: boolean;
   private readonly timeoutMs = () =>
@@ -98,7 +98,7 @@ export class ScryfallClient {
   constructor(
     rateLimiter?: RateLimiter,
     cache?: CacheService,
-    private userAgent: string = EnvValidators.userAgent(process.env.SCRYFALL_USER_AGENT)
+    private readonly userAgent: string = EnvValidators.userAgent(process.env.SCRYFALL_USER_AGENT)
   ) {
     this.ownsRateLimiter = !rateLimiter;
     this.ownsCache = !cache;
@@ -137,7 +137,7 @@ export class ScryfallClient {
           if (response.status === 404 && code === "not_found" && notFoundResult !== undefined) {
             result = notFoundResult;
           } else {
-            throw await this.buildHttpError(response, data, url, reqId);
+            throw this.buildHttpError(response, data, url, reqId);
           }
         }
 
@@ -262,12 +262,12 @@ export class ScryfallClient {
     }
   }
 
-  private async buildHttpError(
+  private buildHttpError(
     response: Response,
     data: unknown,
     url: string,
     requestId: string
-  ): Promise<ScryfallAPIError | RateLimitError> {
+  ): ScryfallAPIError | RateLimitError {
     if (this.shouldRecordHttpError(response.status)) {
       this.rateLimiter.recordError(response.status);
     } else {
@@ -491,6 +491,7 @@ export class ScryfallClient {
         : undefined;
       const page = await this.makeRequest<ScryfallSearchResponse>(url.href, requestId, emptyPage);
       currentRequestSignal()?.throwIfAborted();
+      for (const card of page.data) recordCardFetch(card);
       this.cache.setWithType(cacheKey, page, "card_search");
       return page;
     });
@@ -536,7 +537,7 @@ export class ScryfallClient {
       }
     }
     if (cached.size) yield cached;
-    const keys = [...pending.keys()].sort();
+    const keys = [...pending.keys()].sort((a, b) => a.localeCompare(b));
     for (let offset = 0; offset < keys.length; offset += COLLECTION_LIMIT) {
       currentRequestSignal()?.throwIfAborted();
       const group = keys.slice(offset, offset + COLLECTION_LIMIT);
@@ -637,9 +638,7 @@ export class ScryfallClient {
     const cachedRaw = options.forceRefresh
       ? null
       : this.cache.getWithStats<{ data: ScryfallSet[] } | ScryfallSet[]>(rawSetsKey);
-    const cachedSets = cachedRaw
-      ? Array.isArray(cachedRaw) ? cachedRaw : cachedRaw.data
-      : undefined;
+    const cachedSets = Array.isArray(cachedRaw) ? cachedRaw : cachedRaw?.data;
     const allSets = cachedSets ?? await shareRequest(this.inFlightSets, rawSetsKey, async () => {
       const response = await this.makeRequest<ScryfallListResponse<ScryfallSet>>(`${this.baseUrl}/sets`);
       this.cache.invalidateSetFilters();
@@ -709,9 +708,7 @@ export class ScryfallClient {
     const signal = callerSignal ? AbortSignal.any([controller.signal, callerSignal]) : controller.signal;
     let timeout: NodeJS.Timeout | undefined;
     const armIdleTimeout = () => {
-      if (timeout) {
-        clearTimeout(timeout);
-      }
+      clearTimeout(timeout);
       timeout = setTimeout(() => controller.abort(), this.timeoutMs() * 2);
     };
 
@@ -735,10 +732,8 @@ export class ScryfallClient {
         : iterateArrayStream<ScryfallCard>(response.body);
       for await (const card of cards) {
         signal.throwIfAborted();
-        if (timeout) {
-          clearTimeout(timeout);
-          timeout = undefined;
-        }
+        clearTimeout(timeout);
+        timeout = undefined;
         yield card;
         armIdleTimeout();
       }
@@ -754,9 +749,7 @@ export class ScryfallClient {
         (error instanceof Error && error.name === 'AbortError') ? "timeout" : "bulk_download_error"
       );
     } finally {
-      if (timeout) {
-        clearTimeout(timeout);
-      }
+      clearTimeout(timeout);
       controller.abort();
     }
   }

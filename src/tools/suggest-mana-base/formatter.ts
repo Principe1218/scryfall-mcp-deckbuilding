@@ -71,7 +71,13 @@ function appendRecommendationGroup(
   response += `${heading}\n`;
   for (const recommendation of recommendations) {
     response += `• ${recommendation.count}x ${recommendation.name}\n`;
-    if (includeReasoning) {
+    if (recommendation.usd !== undefined) {
+      const { usd, set, collector_number, scryfall_uri, price_fetched_at } = recommendation;
+      response += `  $${usd.toFixed(2)} each · [${set?.toUpperCase()} #${collector_number}](${scryfall_uri})`;
+      if (price_fetched_at) response += ' · retrieved ' + price_fetched_at;
+      response += '\n';
+    }
+    if (includeReasoning || recommendation.unfilled) {
       response += `  💡 *${recommendation.reason}*\n`;
     }
   }

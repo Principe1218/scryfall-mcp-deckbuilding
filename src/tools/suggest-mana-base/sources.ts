@@ -24,7 +24,7 @@ function printedMana(text: string, identity: string) {
   return colors;
 }
 
-function landSource(card: ScryfallCard, identity: string): ManaLand {
+export function landSource(card: ScryfallCard, identity: string): ManaLand {
   const index = isFrontFaceLand(card) ? 0 : 1;
   const face = card.card_faces?.[index];
   const text = face?.oracle_text ?? card.oracle_text ?? '';

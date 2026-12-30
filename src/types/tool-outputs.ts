@@ -169,13 +169,19 @@ const synergyFields = {
 };
 export const synergyOutput = recordOf({ ...synergyFields, focus: deckCard }, Object.keys(synergyFields));
 
-const lands = arrayOf(recordOf({ name: text, count: integer, reason: text }));
+const lands = arrayOf(recordOf({
+  name: text, count: integer, reason: text, unfilled: flag, usd: numeric, set: text, collector_number: text,
+  scryfall_uri: text, price_fetched_at: text, produces: strings, tapped: flag,
+}, ['name', 'count', 'reason']));
 const manaFields = {
   ...report, land_count: integer, color_distribution: counts, verification_query: text,
   land_recommendations: recordOf({ basics: lands, duals: lands, utility: lands, budget_alternatives: lands }),
 };
 export const manaOutput = recordOf({
   ...manaFields,
+  land_pricing: recordOf({
+    queries: strings, max_price: { type: ['number', 'null'] }, known_usd: numeric, unfilled_slots: integer,
+  }),
   mana_sources: manaSources,
   land_estimate: { anyOf: [
     commanderEstimate,

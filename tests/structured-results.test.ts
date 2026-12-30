@@ -122,6 +122,10 @@ describe('structured tool results through the MCP SDK', () => {
       ['suggest_mana_base', { format: 'commander', color_requirements: 'R', average_cmc: 1, cheap_draw_ramp_count: 0 }, {
         land_count: 35, land_estimate: { method: 'karsten', cheap_draw_ramp_count: 0 },
       }],
+      ['suggest_mana_base', { color_requirements: 'BR', format: 'commander', max_price: 1 }, {
+        land_pricing: { known_usd: 0, unfilled_slots: 40, max_price: 1 },
+        land_recommendations: { duals: [{ count: 4, unfilled: true }] },
+      }],
       ['suggest_mana_base', { color_requirements: 'UR' }, {
         land_count: expect.any(Number), land_recommendations: { basics: expect.any(Array) }, verification_query: 't:land ci<=ur',
       }],

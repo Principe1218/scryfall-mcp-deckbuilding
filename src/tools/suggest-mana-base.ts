@@ -1,3 +1,4 @@
+import { nameLands, validateLandOptions } from './suggest-mana-base/named-lands.js';
 import { MAX_DECK_LIST_BYTES } from './deck-list.js';
 import { manaDeck, validateManaList } from './suggest-mana-base/deck.js';
 import { currentRequestSignal } from '../services/request-context.js';
@@ -73,11 +74,19 @@ export class SuggestManaBaseTool {
         type: 'integer', minimum: 0, maximum: 99,
         description: 'For 100-card Commander with average_cmc, count mainboard draw/ramp spells costing ≤2 or one-mana cyclers once per copy.'
       },
+      named_lands: {
+        type: 'boolean',
+        description: 'Look up priced paper Commander lands. Defaults on for fixing or utility slots. Set false for categories only.'
+      },
+      max_price: {
+        type: 'number', minimum: 0,
+        description: 'Optional lower USD ceiling per Commander land. Enables named recommendations.'
+      },
       budget: {
         type: 'string',
         enum: ['budget', 'moderate', 'expensive', 'no_limit'],
         default: 'moderate',
-        description: 'Budget constraint for land recommendations'
+        description: 'Commander per-land USD ceilings: budget $5, moderate $15, expensive $50, no_limit uncapped.'
       },
       special_requirements: {
         type: 'array',
@@ -196,6 +205,7 @@ export class SuggestManaBaseTool {
     }
 
     return {
+      ...validateLandOptions(params, format),
       color_requirements: normalizedColors,
       deck_size: deckSize,
       deck_list: validateManaList(params.deck_list, format, deckSize),
@@ -220,6 +230,9 @@ export class SuggestManaBaseTool {
       throw new ValidationError('Mark the commander in deck_list or supply color_requirements.');
     }
     const colors = input.color_requirements ?? this.validateColors(deck?.identity);
+    if (deck?.identity && colors !== 'C' && [...colors].some(color => !deck.identity?.includes(color))) {
+      throw new ValidationError('Requested colors must fit the marked commanders in deck_list.');
+    }
     if (!input.color_requirements) this.validateIntensity(input.color_intensity, colors);
     const params: ManaBaseParams = { ...input, color_requirements: colors };
     const estimate = deck?.estimate && params.average_cmc === undefined && params.cheap_draw_ramp_count === undefined
@@ -234,8 +247,15 @@ export class SuggestManaBaseTool {
       const colorDistribution = deck
         ? allocateSources(params, landCount, deck.weights, deck.report.requirements)
         : calculateColorDistribution(params, landCount);
-      const landRecommendations = generateLandRecommendations(params, colorDistribution);
+      const slots = generateLandRecommendations(params, colorDistribution);
+      const named = await nameLands(this.scryfallClient, params, colorDistribution, slots, deck?.report);
+      const landRecommendations = named?.recommendations ?? slots;
       const advice = manaAdvice(params);
+      if (named) {
+        const { max_price, known_usd, unfilled_slots } = named.pricing;
+        const cap = max_price === null ? 'no price ceiling' : '$' + max_price.toFixed(2) + ' maximum per land';
+        advice.tips.unshift(`Paper Commander replacement package, ${cap}. Known subtotal $${known_usd.toFixed(2)}. Unfilled slots: ${unfilled_slots}. Prices exclude shipping. Check restrictions and availability on Scryfall.`);
+      }
       if (params.format === 'commander') advice.tips.unshift(estimate.explanation);
       if (deck) advice.tips.push(...sourceAdvice(params, deck.report, landCount));
       const responseText = formatManaBaseResponse(
@@ -248,6 +268,7 @@ export class SuggestManaBaseTool {
 
       return {
         structuredContent: {
+          ...(named && { land_pricing: named.pricing }),
           ...(deck && { mana_sources: deck.report }),
           ...(params.format === 'commander' && { land_estimate: estimate }),
           land_count: landCount, color_distribution: colorDistribution, land_recommendations: landRecommendations,
