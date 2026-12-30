@@ -41,12 +41,24 @@ function formatLegalityGroup(label: string, cards: ScryfallCard[]): string {
   return `**${label} Cards:**\n${cards.map(card => '- ' + card.name).join('\n')}\n\n`;
 }
 
-export function analyzeLegality(cards: ScryfallCard[], format?: ValidatedBatchCardAnalysisParams['format']): string {
+type Counts = Record<string, number>;
+export interface BatchMetrics {
+  legality?: Record<string, Counts>;
+  pricing?: { currency: string; known_total: number; priced: number; unpriced: number };
+  synergy?: { types: Counts; keywords: Counts; mechanics: Counts };
+  composition?: { mana_curve: Counts; color_symbols: Counts; color_identity: Counts; multiple_costs: boolean };
+}
+
+export function analyzeLegality(cards: ScryfallCard[], format?: ValidatedBatchCardAnalysisParams['format'], metrics: BatchMetrics = {}): string {
   let result = `# Legality Analysis\n\n`;
   result += `**Total Cards:** ${cards.length}\n\n`;
 
+  metrics.legality = {};
   if (format) {
     const { legalCount, notLegalCards, notLegalCount, bannedCards, restrictedCards } = classifyLegality(cards, format);
+    metrics.legality[format] = {
+      legal: legalCount, banned: bannedCards.length, restricted: restrictedCards.length, not_legal: notLegalCount,
+    };
 
     result += `**${format.toUpperCase()} Legality:**\n`;
     result += `- Legal: ${legalCount} cards\n`;
@@ -64,12 +76,13 @@ export function analyzeLegality(cards: ScryfallCard[], format?: ValidatedBatchCa
   result += '**Format Legality Summary:**\n';
   for (const fmt of formats) {
     const legal = cards.filter(card => card.legalities[fmt] === 'legal').length;
+    metrics.legality[fmt] = { legal };
     result += `- ${fmt.charAt(0).toUpperCase() + fmt.slice(1)}: ${legal}/${cards.length} legal\n`;
   }
   return result;
 }
 
-export function analyzePrices(cards: ScryfallCard[], currency: string): string {
+export function analyzePrices(cards: ScryfallCard[], currency: string, metrics: BatchMetrics = {}): string {
   let result = `# Price Analysis (${currency.toUpperCase()})\n\n`;
 
   const pricedCards: Array<{ card: ScryfallCard; price: number; priceLabel: string }> = [];
@@ -87,7 +100,7 @@ export function analyzePrices(cards: ScryfallCard[], currency: string): string {
     }
 
     const price = Number.parseFloat(priceLabel);
-    if (Number.isNaN(price)) {
+    if (!Number.isFinite(price)) {
       continue;
     }
 
@@ -105,6 +118,9 @@ export function analyzePrices(cards: ScryfallCard[], currency: string): string {
     }
   }
 
+  metrics.pricing = {
+    currency, known_total: Number(totalValue.toFixed(2)), priced: pricedCards.length, unpriced: cards.length - pricedCards.length,
+  };
   if (pricedCards.length === 0) {
     return result + 'No price data available for the specified currency.\n';
   }
@@ -146,7 +162,7 @@ function countLabel(count: number, unit = 'card'): string {
   return `${count} ${unit}${count === 1 ? '' : 's'}`;
 }
 
-export function analyzeSynergy(cards: ScryfallCard[]): string {
+export function analyzeSynergy(cards: ScryfallCard[], metrics: BatchMetrics = {}): string {
   let result = `# Synergy Analysis\n\n`;
 
   const types = new Map<string, number>();
@@ -179,6 +195,9 @@ export function analyzeSynergy(cards: ScryfallCard[]): string {
     }
   });
 
+  metrics.synergy = {
+    types: Object.fromEntries(types), keywords: Object.fromEntries(keywords), mechanics: Object.fromEntries(mechanics),
+  };
   result += `**Common Types:**\n`;
   Array.from(types.entries())
     .sort((a, b) => b[1] - a[1])
@@ -210,7 +229,7 @@ export function analyzeSynergy(cards: ScryfallCard[]): string {
   return result;
 }
 
-export function analyzeComposition(cards: ScryfallCard[]): string {
+export function analyzeComposition(cards: ScryfallCard[], metrics: BatchMetrics = {}): string {
   let result = `# Composition Analysis\n\n`;
   result += `**Total Cards:** ${cards.length}\n\n`;
 
@@ -247,6 +266,10 @@ export function analyzeComposition(cards: ScryfallCard[]): string {
     }
   });
 
+  metrics.composition = {
+    mana_curve: Object.fromEntries(manaCurve), color_symbols: Object.fromEntries(colors),
+    color_identity: Object.fromEntries(colorIdentity), multiple_costs: multipleCosts,
+  };
   result += `\n**Color Distribution:**\n`;
   if (multipleCosts) {
     result += 'Counts include alternative costs across faces. The mana needed for a single cast can differ.\n';
@@ -269,38 +292,45 @@ export function analyzeComposition(cards: ScryfallCard[]): string {
 
 export function analyzeComprehensive(
   cards: ScryfallCard[],
-  params: ValidatedBatchCardAnalysisParams
+  params: ValidatedBatchCardAnalysisParams,
+  metrics: BatchMetrics = {}
 ): string {
   let result = `# Comprehensive Analysis\n\n`;
-  result += analyzeLegality(cards, params.format);
+  result += analyzeLegality(cards, params.format, metrics);
   result += '\n---\n\n';
-  result += analyzePrices(cards, params.currency);
+  result += analyzePrices(cards, params.currency, metrics);
   result += '\n---\n\n';
-  result += analyzeComposition(cards);
+  result += analyzeComposition(cards, metrics);
   result += '\n---\n\n';
-  result += analyzeSynergy(cards);
+  result += analyzeSynergy(cards, metrics);
   return result;
 }
 
 export function generateSuggestions(
   cards: ScryfallCard[],
-  params: ValidatedBatchCardAnalysisParams
+  params: ValidatedBatchCardAnalysisParams,
+  recommendations: string[] = []
 ): string {
   let suggestions = `\n\n# Suggestions\n\n`;
+
+  function recommend(message: string) {
+    recommendations.push(message);
+    suggestions += '- ' + message + '\n';
+  }
 
   if (params.format) {
     const { bannedCards, notLegalCount, restrictedCards } = classifyLegality(cards, params.format);
     const illegalCount = bannedCards.length + notLegalCount;
     if (illegalCount > 0) {
       suggestions += `**Format Compliance:**\n`;
-      suggestions += `- Consider replacing ${illegalCount} cards that are not legal in ${params.format}\n`;
+      recommend(`Consider replacing ${illegalCount} cards that are not legal in ${params.format}`);
     }
 
     const restrictedNames = new Set(restrictedCards.map(card => card.name.toLowerCase()));
     const excessCopies = restrictedCards.length - restrictedNames.size;
     if (excessCopies > 0) {
       suggestions += `**Restricted Cards:**\n`;
-      suggestions += `- Reduce ${excessCopies} extra ${excessCopies === 1 ? 'copy' : 'copies'} of restricted cards to meet the one-copy limit in ${params.format}\n`;
+      recommend(`Reduce ${excessCopies} extra ${excessCopies === 1 ? 'copy' : 'copies'} of restricted cards to meet the one-copy limit in ${params.format}`);
     }
   }
 
@@ -313,7 +343,7 @@ export function generateSuggestions(
 
   if (expensiveCards.length > 0) {
     suggestions += `**Budget Optimization:**\n`;
-    suggestions += `- Consider finding alternatives for ${expensiveCards.length} expensive cards (≥${suggestionThreshold})\n`;
+    recommend(`Consider finding alternatives for ${expensiveCards.length} expensive cards (≥${suggestionThreshold})`);
   }
 
   const spells = cards.filter(card => !isFrontFaceLand(card));
@@ -322,12 +352,12 @@ export function generateSuggestions(
 
   if (highCmc > spells.length * 0.2) {
     suggestions += `**Mana Curve:**\n`;
-    suggestions += `- Consider reducing high-cost cards (${highCmc} cards with CMC ≥6)\n`;
+    recommend(`Consider reducing high-cost cards (${highCmc} cards with CMC ≥6)`);
   }
 
   if (lowCmc < spells.length * 0.3) {
     suggestions += `**Early Game:**\n`;
-    suggestions += `- Consider adding more low-cost cards for early game presence\n`;
+    recommend(`Consider adding more low-cost cards for early game presence`);
   }
 
   return suggestions;

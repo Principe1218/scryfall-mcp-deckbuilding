@@ -30,7 +30,9 @@ The project currently supports:
 
 ### Structured results
 
-MCP clients can read `outputSchema` from `tools/list` and `structuredContent` from successful calls to `get_card`, `search_cards`, `show_card_search`, `random_card`, `get_card_prices`, `search_sets`, `query_rules`, `build_scryfall_query`, and `validate_brawl_commander`. Text content remains available. Check `isError` before reading structured fields. A valid search with no matches returns an empty list.
+All 15 tools advertise `outputSchema` through `tools/list` and return `structuredContent` alongside text on success. Check `isError` first. A valid search with no matches returns an empty list.
+
+The six deckbuilding tools expose `warnings` and `recommendations` as string arrays. For candidate searches, recommendations are the displayed card names in order. The corresponding `cards` include printing identifiers, inferred `roles` and Oracle text. Use `id` to look up the exact printing and `oracle_id` to group editions when available. Synergy candidates include their search query and supporting evidence. Mana plans include a `verification_query` for `search_cards` and grouped land recommendations with counts and reasons.
 
 - `search_cards` also accepts `format: "json"` to serialize the same object into text. Use `include_multilingual: true` and `unique: "prints"` together to see localized printings. Card results include Scryfall `id`, `scryfall_uri`, `set`, `collector_number`, `lang`, and, when supplied, `oracle_id` and `printed_name`. The structured `legalities` map preserves banned and unavailable statuses. Human-readable lists of playable formats include legal and restricted entries.
 - `get_card` accepts 3–8 alphanumeric characters in `set`. For an exact printing, pass a Scryfall ID or a set and collector number such as `plg25/1`. A selected face retains its printing ID. The default view includes both faces’ text and printed costs when present.
@@ -319,6 +321,25 @@ For commander-like workflows, pass `color_identity` when the focus is a theme ra
   "strategy": "aggro"
 }
 ```
+
+Paste plain text or an Arena, Moxfield or Archidekt text export with one card per line. For example,
+
+```text
+Commander
+1 Tymna the Weaver
+1 Thrasios, Triton Hero
+Deck
+1x Sol Ring [Ramp{top}]
+1 Opt (ELD) 59 *F* #Draw
+Sideboard
+1 Negate
+Maybeboard
+1 Arcane Signet
+```
+
+`sections` preserves the original rows, quantities, line numbers, tags and annotations for commander, mainboard, sideboard, companion and maybeboard. Only commander and mainboard cards are looked up and counted. A `*CMDR*` flag or `[Commander]` category can mark an individual mainboard entry as a commander. Finish annotations are metadata. Prices remain nonfoil USD estimates.
+
+A set without a collector number triggers a name lookup and a line-specific diagnostic. Check `diagnostics` and `unresolved` before using the results. If any active cards are missing, `total_cards` counts only analyzed copies, `requested_cards` includes missing copies and `recommendations_omitted` is true.
 
 ## Claude Desktop Integration
 

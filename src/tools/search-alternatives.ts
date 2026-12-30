@@ -1,3 +1,5 @@
+import { alternativesOutput } from '../types/tool-outputs.js';
+import { deckCard } from '../utils/deck-results.js';
 import type { ToolResponse } from '../types/mcp-registry.js';
 import { functionalRoles, removalTargets, roles, type CardRole } from '../utils/card-roles.js';
 import { cardManaValue, cardTypeLine } from '../utils/card-faces.js';
@@ -24,6 +26,7 @@ interface SearchAlternativesInput {
  * MCP Tool for finding candidates with transparent price, type, and mana-value heuristics
  */
 export class SearchAlternativesTool {
+  readonly outputSchema = alternativesOutput;
   readonly name = 'search_alternatives';
   readonly description = 'Find role, price, type, and mana-value heuristic candidates; not verified functional upgrades';
 
@@ -241,20 +244,21 @@ export class SearchAlternativesTool {
       data: alternatives
     };
 
-    return this.formatAlternatives(params, resolution, targetPrice, primary, results.data.length, filteredResults);
+    return this.formatAlternatives(params, resolution, targetPrice, primary, results.data.length, filteredResults, query);
   }
 
   private formatAlternatives(
     params: ReturnType<SearchAlternativesTool['validateParams']>,
     { card: targetCard, fuzzy }: Awaited<ReturnType<typeof resolveCardName>>,
-    targetPrice: number, primary: CardRole | undefined, sampled: number, filteredResults: ScryfallSearchResponse
+    targetPrice: number, primary: CardRole | undefined, sampled: number, filteredResults: ScryfallSearchResponse, query: string
   ) {
     let responseText = `**Alternatives for ${targetCard.name}** (${params.direction}):\n`;
     if (fuzzy) responseText += 'Fuzzy match: ' + params.target_card + ' -> ' + targetCard.name + '\n';
     if (Number.isFinite(targetPrice)) {
       responseText += 'Target price: USD ' + targetPrice.toFixed(2) + ' ' + formatPriceEvidence(targetCard) + '\n';
     }
-    responseText += describeRoleMatch(params.preserve_function, primary, sampled);
+    const evidence = describeRoleMatch(params.preserve_function, primary, sampled);
+    responseText += evidence;
     responseText += '*Candidates are not verified functional replacements or upgrades. Compare targets, costs and restrictions.*\n\n';
 
     if (filteredResults.data.length === 0) {
@@ -267,7 +271,14 @@ export class SearchAlternativesTool {
       responseText += formatSearchResultsAsText(filteredResults, 1, params.limit, { allowPageNavigation: false });
     }
 
+    const cards = filteredResults.data.slice(0, params.limit).map(deckCard);
+    const warnings = ['Candidates are not verified functional replacements or upgrades.', ...filteredResults.warnings ?? []];
+    if (fuzzy) warnings.push('Fuzzy match: ' + params.target_card + ' -> ' + targetCard.name);
     return {
+      structuredContent: {
+        cards, query, sampled, direction: params.direction, target: deckCard(targetCard), fuzzy,
+        evidence: evidence.trim(), recommendations: cards.map(card => card.name), warnings,
+      },
       content: [
         {
           type: 'text',

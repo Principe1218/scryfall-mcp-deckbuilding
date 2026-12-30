@@ -103,6 +103,26 @@ describe('structured tool results through the MCP SDK', () => {
   it('advertises schemas, validates successful and empty results, and preserves tool errors', async () => {
     const { tools } = await client.listTools();
     const cases = [
+      ['analyze_deck_composition', { deck_list: '2 Lightning Bolt (M11) 149 #Burn' }, {
+        total_cards: 2, sections: { mainboard: [{ printing: 'm11/149', tags: ['Burn'] }] },
+        cards: [{ id: bolt.id, quantity: 2, roles: expect.any(Array) }],
+      }],
+      ['batch_card_analysis', { card_list: [bolt.name, bolt.name], format: 'modern', analysis_type: 'comprehensive' }, {
+        pricing: { known_total: 1.66, priced: 2 }, legality: { modern: { legal: 2 } },
+        composition: { color_symbols: { R: 2 } }, synergy: { types: { instant: 2 } },
+      }],
+      ['suggest_mana_base', { color_requirements: 'UR' }, {
+        land_count: expect.any(Number), land_recommendations: { basics: expect.any(Array) }, verification_query: 't:land ci<=ur',
+      }],
+      ['search_format_staples', { format: 'modern', limit: 1 }, {
+        cards: [{ name: bolt.name, oracle_id: bolt.oracle_id }], recommendations: [bolt.name], sampled: 2,
+      }],
+      ['search_alternatives', { target_card: bolt.name, direction: 'similar' }, {
+        target: { name: bolt.name }, cards: [], recommendations: [],
+      }],
+      ['find_synergistic_cards', { focus_card: bolt.name, synergy_type: 'combo' }, {
+        cards: [], warnings: expect.arrayContaining([expect.stringContaining('Unverified')]),
+      }],
       ['get_card', { identifier: bolt.name }, { id: 'bolt-en', lang: 'en' }],
       ['random_card', {}, { id: 'bolt-en' }],
       ['search_cards', { query: 'nomatches' }, { cards: [], has_more: false, total_cards: 0 }],

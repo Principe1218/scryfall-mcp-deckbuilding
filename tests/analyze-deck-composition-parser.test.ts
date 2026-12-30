@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AnalyzeDeckCompositionTool, parseDeckListEntries } from '../src/tools/analyze-deck-composition.js';
+import { parseDeckList } from '../src/tools/deck-list.js';
 import { RateLimitError, ScryfallAPIError } from '../src/types/mcp-types.js';
 
 const islandCard = {
@@ -23,6 +24,60 @@ const optCard = {
 };
 
 describe('parseDeckListEntries', () => {
+  it('preserves counted type headings, numeric names and inactive section boundaries', () => {
+    const { sections, entries } = parseDeckList([
+      'Creatures (1)', '1996 World Champion', 'Artifacts:', '+2 Mace',
+      '// Sideboard', '1 Opt [Commander]', '1 Island',
+    ].join('\n'));
+    expect(sections.mainboard).toMatchObject([
+      { name: '1996 World Champion', quantity: 1, tags: ['Creatures'] },
+      { name: '+2 Mace', quantity: 1, tags: ['Artifacts'] },
+    ]);
+    expect(sections.sideboard).toHaveLength(2);
+    expect(entries).toHaveLength(2);
+  });
+
+  it('keeps partner commanders, split names and separate zones in mixed text exports', () => {
+    const entries = parseDeckListEntries([
+      'About', 'Name Partners', '// Commanders (2)', '1 Tymna the Weaver (C16) 48 *F*', '1 Thrasios, Triton Hero',
+      '[Mainboard]', '1x Fire // Ice [Removal,Draw]', 'SB: 2 Negate', '# comment',
+      'Maybeboard:', '1 Sol Ring', 'MB: 2 Opt', 'Companion', '1 Lutri, the Spellchaser',
+    ].join('\r\n'));
+    expect(entries).toEqual([
+      { name: 'Tymna the Weaver', printing: 'c16/48', quantity: 1, commander: true },
+      { name: 'Thrasios, Triton Hero', quantity: 1, commander: true },
+      { name: 'Fire // Ice', quantity: 1 }, { name: 'Opt', quantity: 2 },
+    ]);
+  });
+
+  it('retains Archidekt categories and Moxfield flags without querying inactive zones', async () => {
+    const getCard = vi.fn(async () => optCard);
+    const result = await new AnalyzeDeckCompositionTool({ getCard } as never).execute({
+      deck_list: '\n1x Opt (eld) [Commander{top},Draw] *F*\n1 Opt *CMDR* #Blue\n1 Island [Maybeboard]\nSB: 3 Island',
+    });
+    expect(getCard).toHaveBeenCalledTimes(1);
+    expect(result.structuredContent).toMatchObject({
+      total_cards: 2, cards: [{ name: 'Opt', quantity: 2, commander: true }],
+      diagnostics: [{ line: 2, message: expect.stringContaining('collector number') }],
+      sections: {
+        commander: [
+          { set: 'eld', tags: ['Commander', 'Draw'], annotations: ['top', 'F'] },
+          { tags: ['Blue'], annotations: ['CMDR'] },
+        ],
+        sideboard: [{ name: 'Island', quantity: 3 }], maybeboard: [{ name: 'Island' }], mainboard: [], companion: [],
+      },
+    });
+    expect(result.content[0].text).toContain('Line 2');
+  });
+
+  it.each(['-2 Island', '1.5 Island', '1x', '2 Opt [Draw'])('rejects malformed row %s before lookup', async row => {
+    const getCard = vi.fn();
+    const result = await new AnalyzeDeckCompositionTool({ getCard } as never).execute({ deck_list: 'Deck\n' + row });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain('Line 2');
+    expect(getCard).not.toHaveBeenCalled();
+  });
+
   it('separates quantity and printing across long gaps without consuming name punctuation', () => {
     const gap = ' '.repeat(12000);
     expect(parseDeckListEntries(`2X\tName (Part 1)${gap}(abc)\t42a\nName${gap}(ABC) 4/2`)).toEqual([
@@ -225,6 +280,10 @@ describe('AnalyzeDeckCompositionTool Brawl land recommendations', () => {
     expect(result.isError).toBeUndefined();
     expect(result.content[0].text).toContain('Total Cards: 10');
     expect(result.content[0].text).toContain('Analyzed Cards: 1 of 10');
+    expect(result.structuredContent).toMatchObject({
+      requested_cards: 10, total_cards: 1, unresolved: ['Missing Card'], recommendations_omitted: true,
+      recommendations: [], diagnostics: [{ line: 2, message: expect.stringContaining('Missing Card') }],
+    });
     expect(result.content[0].text).toContain('9x Missing Card');
     expect(result.content[0].text).toContain('Recommendations omitted');
     expect(result.content[0].text).not.toContain('Consider adding');

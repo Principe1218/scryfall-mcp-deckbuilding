@@ -1,3 +1,5 @@
+import { deckOutput } from '../types/tool-outputs.js';
+import { deckCard, fuzzyWarnings } from '../utils/deck-results.js';
 import { identifyKeyCards } from './key-cards.js';
 import { ScryfallClient } from '../services/scryfall-client.js';
 import { isCardName, priceObservation } from '../services/card-lookup.js';
@@ -9,7 +11,8 @@ import { defaultDeckSize } from '../utils/deck-size.js';
 import { calculateLandCount } from './suggest-mana-base/planner.js';
 import { isFrontFaceLand, cardManaValue, cardTypeLine } from '../utils/card-faces.js';
 import { formatPriceEvidence } from '../utils/formatters.js';
-import { validateSetCode } from '../utils/validators.js';
+import { DeckCardEntry, parseDeckList } from './deck-list.js';
+export { type DeckCardEntry, parseDeckListEntries } from './deck-list.js';
 import {
   FetchCardsMapResult,
   fetchCardMapWithDiagnostics,
@@ -26,13 +29,6 @@ interface DeckAnalysisParams {
   deck_list: string;
   format?: string;
   strategy: string;
-}
-
-export interface DeckCardEntry {
-  name: string;
-  quantity: number;
-  printing?: string;
-  commander?: boolean;
 }
 
 interface PriceEntry {
@@ -54,7 +50,7 @@ interface DeckCompositionAnalysis {
   averageCMC: number;
   quotes: PriceEntry[];
   unpriced: string[];
-  keyCards: string[];
+  keyCards: ReturnType<typeof identifyKeyCards>;
 }
 
 interface DeckFetchWarnings {
@@ -92,53 +88,6 @@ function hasModalLandBack(card: ScryfallCard): boolean {
   return Boolean(back && faceTypeWords(back).includes('land'));
 }
 
-const DECK_SECTIONS = new Map([
-  ['commander', true], ['deck', true], ['main', true], ['main deck', true],
-  ['sideboard', false], ['companion', false],
-]);
-
-function parseDeckLine(line: string): DeckCardEntry {
-  const prefix = /^(\d+)x?\s+/i.exec(line);
-  const quantity = prefix ? Number.parseInt(prefix[1], 10) : 1;
-  const name = prefix ? line.slice(prefix[0].length) : line;
-
-  // Match only the final Arena printing, leaving punctuation in card names intact.
-  const suffix = /\s\(([A-Z0-9]+)\)\s+([^\s/]+)$/i.exec(name);
-  if (!suffix) return { name, quantity };
-
-  const set = suffix[1].toLowerCase();
-  validateSetCode(set);
-  return { name: name.slice(0, suffix.index).trimEnd(), quantity, printing: set + '/' + suffix[2] };
-}
-
-export function parseDeckListEntries(deckList: string): DeckCardEntry[] {
-  const entries = new Map<string, DeckCardEntry>();
-  let includeSection = true;
-  let commander = false;
-
-  for (const rawLine of deckList.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    const section = DECK_SECTIONS.get(line.toLowerCase());
-    if (section !== undefined) {
-      includeSection = section;
-      commander = line.toLowerCase() === 'commander';
-      continue;
-    }
-    if (!line || !includeSection) continue;
-
-    const entry = parseDeckLine(line);
-    if (commander) entry.commander = true;
-    const key = JSON.stringify([entry.name, entry.printing]);
-    const existing = entries.get(key);
-    if (existing) {
-      existing.quantity += entry.quantity;
-      if (commander) existing.commander = true;
-    } else entries.set(key, entry);
-  }
-
-  return [...entries.values()];
-}
-
 function deckEntryLabel(entry: DeckCardEntry): string {
   if (!entry.printing) return entry.name;
   const [set, number] = entry.printing.split('/');
@@ -157,6 +106,7 @@ function matchesPrintingName(card: ScryfallCard, name: string): boolean {
  * MCP Tool for analyzing deck composition, mana curve, and balance
  */
 export class AnalyzeDeckCompositionTool {
+  readonly outputSchema = deckOutput;
   readonly name = 'analyze_deck_composition';
   readonly description = 'Analyze deck composition, mana curve, card types, and provide balance recommendations';
 
@@ -166,7 +116,7 @@ export class AnalyzeDeckCompositionTool {
       deck_list: {
         type: 'string',
         maxLength: MAX_DECK_LIST_BYTES,
-        description: 'Deck list with one card per line, optionally prefixed by a quantity. Arena (SET) number suffixes select exact printings.'
+        description: 'Deck list with one card per line, optionally prefixed by a quantity. Arena, Moxfield and Archidekt text exports supported. (SET) number selects a printing. Only commander and mainboard count.'
       },
       format: {
         type: 'string',
@@ -219,7 +169,7 @@ export class AnalyzeDeckCompositionTool {
     }
 
     return {
-      deck_list: params.deck_list.trim(),
+      deck_list: params.deck_list,
       format: typeof normalizedFormat === 'string' ? normalizedFormat : undefined,
       strategy
     };
@@ -230,7 +180,8 @@ export class AnalyzeDeckCompositionTool {
       const params = this.validateParams(args);
       
       // Parse deck list
-      const deckEntries = this.parseDeckList(params.deck_list);
+      const parsed = parseDeckList(params.deck_list);
+      const deckEntries = parsed.entries;
       
       if (deckEntries.length === 0) {
         return {
@@ -282,6 +233,7 @@ export class AnalyzeDeckCompositionTool {
         : this.generateRecommendations(analysis, params);
       
       // Format response
+      const report = buildDeckReport(parsed, fetchResult, analysis, params, recommendations);
       const responseText = this.formatAnalysisResponse(analysis, recommendations, params, {
         rateLimitError: fetchResult.rateLimitError,
         analyzedCardNames: cardData.size,
@@ -292,9 +244,10 @@ export class AnalyzeDeckCompositionTool {
       });
       
       return {
+        structuredContent: report,
         content: [{
           type: 'text',
-          text: responseText
+          text: responseText + formatImportNotes(report)
         }]
       };
 
@@ -318,13 +271,6 @@ export class AnalyzeDeckCompositionTool {
         isError: true
       };
     }
-  }
-
-  /**
-   * Parse deck list into individual card names
-   */
-  private parseDeckList(deckList: string): DeckCardEntry[] {
-    return parseDeckListEntries(deckList);
   }
 
   private validateDeckEntries(deckEntries: DeckCardEntry[]): void {
@@ -641,11 +587,52 @@ export class AnalyzeDeckCompositionTool {
     // Key cards
     if (analysis.keyCards.length > 0) {
       response += `⭐ **Key Cards:**\n`;
-      for (const cardName of analysis.keyCards) {
-        response += `• ${cardName}\n`;
+      for (const { name, reasons } of analysis.keyCards) {
+        response += `• ${name} — ${reasons.join(', ')}\n`;
       }
     }
     
     return response;
   }
+}
+
+function buildDeckReport(
+  parsed: ReturnType<typeof parseDeckList>, fetch: FetchCardsMapResult,
+  analysis: DeckCompositionAnalysis, params: DeckAnalysisParams, recommendations: string[]
+) {
+  const { sections, entries, diagnostics } = parsed;
+  const unresolved: string[] = [];
+  const cards = entries.flatMap(entry => {
+    const card = fetch.cards.get(entry.printing ?? entry.name);
+    if (!card) {
+      unresolved.push(deckEntryLabel(entry));
+      return [];
+    }
+    return [{ ...deckCard(card), requested_name: entry.name, quantity: entry.quantity, commander: !!entry.commander }];
+  });
+  for (const row of [...sections.commander, ...sections.mainboard]) {
+    if (!fetch.cards.has(row.printing ?? row.name)) {
+      diagnostics.push({ line: row.line, message: 'Could not resolve ' + deckEntryLabel(row) + '. Check spelling and printing or retry.' });
+    }
+  }
+  const warnings = fuzzyWarnings(fetch.fuzzyResolutions);
+  if (fetch.rateLimitError) warnings.push('Rate limit exceeded. Analysis is partial.');
+  warnings.push(...diagnostics.map(d => 'Line ' + d.line + ': ' + d.message));
+  return {
+    cards, sections, diagnostics, warnings, unresolved, recommendations,
+    format: params.format, strategy: params.strategy, recommendations_omitted: unresolved.length > 0,
+    requested_cards: analysis.requestedCards, total_cards: analysis.totalCards, mana_curve: analysis.manaCurve,
+    type_breakdown: analysis.typeBreakdown, color_breakdown: analysis.colorBreakdown,
+    rarity_breakdown: analysis.rarityBreakdown, playable_land_sources: analysis.playableLandSources,
+    average_cmc: analysis.averageCMC, quotes: analysis.quotes, unpriced: analysis.unpriced, key_cards: analysis.keyCards,
+  };
+}
+
+function formatImportNotes({ sections, diagnostics }: ReturnType<typeof buildDeckReport>) {
+  const notes = diagnostics.map(d => 'Line ' + d.line + ': ' + d.message);
+  for (const zone of ['sideboard', 'companion', 'maybeboard'] as const) {
+    const count = sections[zone].reduce((sum, row) => sum + row.quantity, 0);
+    if (count) notes.push(zone + ': ' + count + ' excluded from analysis.');
+  }
+  return notes.length ? '\n**Import notes**\n' + notes.join('\n') + '\n' : '';
 }

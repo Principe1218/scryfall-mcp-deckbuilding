@@ -1,7 +1,8 @@
+import { manaOutput } from '../types/tool-outputs.js';
 import { defaultDeckSize } from '../utils/deck-size.js';
 import { validateCount } from '../utils/validators.js';
 import { ValidationError } from '../types/mcp-types.js';
-import { formatManaBaseResponse } from './suggest-mana-base/formatter.js';
+import { formatManaBaseResponse, manaAdvice } from './suggest-mana-base/formatter.js';
 import {
   calculateColorDistribution,
   calculateLandCount,
@@ -23,6 +24,7 @@ const MANA_BASE_FORMATS = ['standard', 'modern', 'legacy', 'vintage', 'commander
  * MCP Tool for suggesting mana base composition and land recommendations
  */
 export class SuggestManaBaseTool {
+  readonly outputSchema = manaOutput;
   readonly name = 'suggest_mana_base';
   readonly description = 'Estimate land counts and fixing categories, with a Scryfall query to check individual candidates';
 
@@ -192,14 +194,21 @@ export class SuggestManaBaseTool {
       const landCount = calculateLandCount(params);
       const colorDistribution = calculateColorDistribution(params, landCount);
       const landRecommendations = generateLandRecommendations(params, colorDistribution);
+      const advice = manaAdvice(params);
       const responseText = formatManaBaseResponse(
         params,
         landCount,
         colorDistribution,
-        landRecommendations
+        landRecommendations,
+        advice
       );
 
       return {
+        structuredContent: {
+          land_count: landCount, color_distribution: colorDistribution, land_recommendations: landRecommendations,
+          verification_query: advice.landQuery, recommendations: advice.tips,
+          warnings: ['Land counts and cycles are estimates. Verify individual lands with search_cards.'],
+        },
         content: [{
           type: 'text',
           text: responseText

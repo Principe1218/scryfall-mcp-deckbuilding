@@ -1,3 +1,5 @@
+import { staplesOutput } from '../types/tool-outputs.js';
+import { deckCard } from '../utils/deck-results.js';
 import { cardRoles, type CardRole } from '../utils/card-roles.js';
 import { cardManaValue, isFrontFaceLand } from '../utils/card-faces.js';
 import type { ScryfallCard } from '../types/scryfall-api.js';
@@ -20,6 +22,7 @@ interface SearchFormatStaplesInput {
  * MCP Tool for finding format-legal candidates with transparent heuristics
  */
 export class SearchFormatStaplesTool {
+  readonly outputSchema = staplesOutput;
   readonly name = 'search_format_staples';
   readonly description = 'Search format-legal candidates using role and mana efficiency heuristics; not tournament metagame data';
 
@@ -171,13 +174,19 @@ export class SearchFormatStaplesTool {
       });
 
       const data = ranked ? rankStaples(results.data, params.tier, params.role) : results.data;
+      const evidence = describeTier(params.format, params.tier, data.length);
       const responseText = [
-        `**Heuristic candidate search:** ${describeTier(params.format, params.tier, data.length)}; this is not tournament metagame data.`,
+        `**Heuristic candidate search:** ${evidence}; this is not tournament metagame data.`,
         '',
         formatSearchResultsAsText({ ...results, data }, 1, params.limit, { allowPageNavigation: false }),
       ].join('\n');
 
+      const cards = data.slice(0, params.limit).map(deckCard);
       return {
+        structuredContent: {
+          cards, query, evidence, format: params.format, tier: params.tier, sampled: results.data.length,
+          recommendations: cards.map(card => card.name), warnings: ['Heuristic candidates only. No tournament data.', ...results.warnings ?? []],
+        },
         content: [
           {
             type: 'text',

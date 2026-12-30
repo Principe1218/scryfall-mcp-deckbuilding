@@ -15,7 +15,8 @@ export function formatManaBaseResponse(
   params: ManaBaseParams,
   landCount: number,
   colorDistribution: Record<string, number>,
-  recommendations: ManaBaseRecommendations
+  recommendations: ManaBaseRecommendations,
+  advice = manaAdvice(params)
 ): string {
   let response = `**Mana Base Suggestion**\n\n`;
 
@@ -48,25 +49,10 @@ export function formatManaBaseResponse(
   response = appendRecommendationGroup(response, recommendations.budget_alternatives, '💰 **Budget Alternatives:**', true);
 
   response += `💡 **Additional Tips:**\n`;
-  const formatFilter = params.format ? ` f:${params.format}` : '';
-  const landQuery = `t:land ci<=${params.color_requirements.toLowerCase()}${formatFilter}`;
+  const { landQuery, tips } = advice;
   response += `• These counts and cycles are estimates. Check individual lands with search_cards using \`${landQuery}\`.\n`;
 
-  if (params.strategy === 'aggro') {
-    response += `• Prioritize lands that enter untapped\n`;
-    response += `• Consider fewer utility lands for speed\n`;
-  } else if (params.strategy === 'control') {
-    response += `• Include more utility lands for late game\n`;
-    response += `• Consider lands with card selection\n`;
-  } else if (params.strategy === 'combo') {
-    response += `• Focus on consistency over speed\n`;
-    response += `• Include tutoring lands if available\n`;
-  }
-
-  if (params.color_requirements.length > 2) {
-    response += `• Three+ color decks need excellent mana fixing\n`;
-    if (params.color_requirements.includes('G')) response += `• Consider green ramp spells for color fixing\n`;
-  }
+  for (const tip of tips) response += '• ' + tip + '\n';
 
   return response;
 }
@@ -91,4 +77,24 @@ function appendRecommendationGroup(
   response += '\n';
 
   return response;
+}
+
+export function manaAdvice(params: ManaBaseParams) {
+  const formatFilter = params.format ? ` f:${params.format}` : '';
+  const landQuery = `t:land ci<=${params.color_requirements.toLowerCase()}${formatFilter}`;
+  const tips: string[] = [];
+  if (params.strategy === 'aggro') {
+    tips.push('Prioritize lands that enter untapped', 'Consider fewer utility lands for speed');
+  } else if (params.strategy === 'control') {
+    tips.push('Include more utility lands for late game', 'Consider lands with card selection');
+  } else if (params.strategy === 'combo') {
+    tips.push('Focus on consistency over speed', 'Include tutoring lands if available');
+  }
+
+  if (params.color_requirements.length > 2) {
+    tips.push('Three+ color decks need excellent mana fixing');
+    if (params.color_requirements.includes('G')) tips.push('Consider green ramp spells for color fixing');
+  }
+
+  return { landQuery, tips };
 }

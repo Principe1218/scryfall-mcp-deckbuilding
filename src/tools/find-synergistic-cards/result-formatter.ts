@@ -3,7 +3,7 @@ import { cardManaCost, cardOracleText, cardTypeLine } from '../../utils/card-fac
 import { additionalCombat, additionalUpkeep } from './query-builder.js';
 import { SynergyCard } from './types.js';
 
-function generateSynergyExplanation(card: SynergyCard, focusOracle: string, cardOracle: string): string {
+export function generateSynergyExplanation(card: SynergyCard, focusOracle: string, cardOracle: string): string {
   if (card._combo_reason) return card._combo_reason;
   if (additionalUpkeep.test(focusOracle) && cardOracle.includes('beginning of your upkeep')) {
     return 'This trigger can repeat during additional upkeep steps, including any costs or drawbacks.';
@@ -60,16 +60,7 @@ export function formatResultsWithSynergyExplanations(
   const focusOracle = focusCard ? cardOracleText(focusCard).toLowerCase() : '';
   let output = 'These are search candidates. Check both cards’ conditions, timing, and drawbacks.\n\n';
 
-  const resultsByLayer = {
-    semantic: [] as SynergyCard[],
-    exact: [] as SynergyCard[],
-    thematic: [] as SynergyCard[],
-  };
-
-  for (const card of searchResponse.data as SynergyCard[]) {
-    const layer = card._synergy_layer ?? 'thematic';
-    resultsByLayer[layer].push(card);
-  }
+  const resultsByLayer = groupByLayer(searchResponse.data as SynergyCard[]);
 
   if (resultsByLayer.semantic.length > 0) {
     output += '**🎯 Strategic Synergies:**\n';
@@ -116,4 +107,19 @@ export function diversifyResults(results: SynergyCard[], limit: number): Synergy
     }
   }
   return selected;
+}
+
+export function groupByLayer(cards: SynergyCard[]) {
+  const resultsByLayer = {
+    semantic: [] as SynergyCard[],
+    exact: [] as SynergyCard[],
+    thematic: [] as SynergyCard[],
+  };
+
+  for (const card of cards) {
+    const layer = card._synergy_layer ?? 'thematic';
+    resultsByLayer[layer].push(card);
+  }
+
+  return resultsByLayer;
 }

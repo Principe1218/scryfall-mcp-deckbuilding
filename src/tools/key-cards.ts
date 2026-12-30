@@ -56,7 +56,7 @@ function rank(profile: Profile, deck: Profile[], strategy: string) {
   return { name: profile.name, commander: profile.commander, score, reasons };
 }
 
-export function identifyKeyCards(entries: { card: ScryfallCard; quantity: number; commander?: boolean }[], strategy: string): string[] {
+export function identifyKeyCards(entries: { card: ScryfallCard; quantity: number; commander?: boolean }[], strategy: string) {
   const profiles = new Map<string, Profile>();
   for (const { card, quantity, commander = false } of entries) {
     if (isFrontFaceLand(card)) continue;
@@ -75,5 +75,5 @@ export function identifyKeyCards(entries: { card: ScryfallCard; quantity: number
   const deck = [...profiles.values()];
   const ranked = deck.map(profile => rank(profile, deck, strategy)).filter(item => item.commander || item.score > 0);
   ranked.sort((a, b) => Number(b.commander) - Number(a.commander) || b.score - a.score || a.name.localeCompare(b.name));
-  return ranked.slice(0, 8).map(item => `${item.name} — ${item.reasons.join(', ')}`);
+  return ranked.slice(0, 8).map(({ name, reasons }) => ({ name, reasons }));
 }

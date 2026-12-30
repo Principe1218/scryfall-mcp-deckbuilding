@@ -1,3 +1,6 @@
+import { cardOracleText } from '../utils/card-faces.js';
+import { synergyOutput } from '../types/tool-outputs.js';
+import { deckCard } from '../utils/deck-results.js';
 import { ScryfallClient } from '../services/scryfall-client.js';
 import { currentRequestSignal } from '../services/request-context.js';
 import { validateCount, validateOptionalChoice } from '../utils/validators.js';
@@ -13,7 +16,7 @@ import {
   resolveColorIdentityConstraint
 } from './find-synergistic-cards/query-builder.js';
 import {
-  formatResultsWithSynergyExplanations,
+  formatResultsWithSynergyExplanations, generateSynergyExplanation, groupByLayer,
   diversifyResults
 } from './find-synergistic-cards/result-formatter.js';
 import {
@@ -41,6 +44,7 @@ interface ValidatedSynergyParams {
  * MCP Tool for finding cards that synergize with a specific card, theme, or archetype
  */
 export class FindSynergisticCardsTool {
+  readonly outputSchema = synergyOutput;
   readonly name = 'find_synergistic_cards';
   readonly description = 'Find cards that synergize with a specific card, theme, or archetype';
 
@@ -232,6 +236,7 @@ export class FindSynergisticCardsTool {
     params: ValidatedSynergyParams, focusCard: ScryfallCard | null, finalResults: SynergyCard[],
     queryCount: number, failedSearches: number, filteredPrintings: Set<string>
   ) {
+    const structuredContent = synergyReport(params, focusCard, finalResults, queryCount, failedSearches, filteredPrintings.size);
     // Format response
     let responseText = `**Synergistic cards for "${params.focus_card}"**`;
     if (params.synergy_type) {
@@ -243,7 +248,7 @@ export class FindSynergisticCardsTool {
       responseText += 'Unverified combo candidates only. A match does not establish a complete or infinite loop.\n\n';
       if (!queryCount) {
         responseText += 'No supported combo pattern found. Use a specific card with complementary abilities.';
-        return { content: [{ type: 'text', text: responseText }] };
+        return { structuredContent, content: [{ type: 'text', text: responseText }] };
       }
     }
 
@@ -276,6 +281,7 @@ export class FindSynergisticCardsTool {
     }
 
     return {
+      structuredContent,
       content: [
         {
           type: 'text',
@@ -433,4 +439,23 @@ export class FindSynergisticCardsTool {
 
     return true;
   }
+}
+
+function synergyReport(
+  params: ValidatedSynergyParams, focus: ScryfallCard | null, results: SynergyCard[],
+  queries: number, failed: number, filtered: number
+) {
+  const focusText = focus ? cardOracleText(focus).toLowerCase() : '';
+  const cards = Object.values(groupByLayer(results)).flat().map(card => ({
+    ...deckCard(card), layer: card._synergy_layer ?? 'thematic', query: card._synergy_query,
+    evidence: generateSynergyExplanation(card, focusText, cardOracleText(card).toLowerCase()),
+  }));
+  const warnings: string[] = [];
+  if (params.synergy_type === 'combo') warnings.push('Unverified combo candidates only. No loop has been established.');
+  if (!queries) warnings.push('No supported search pattern. No search was run.');
+  if (failed) warnings.push('Some searches failed. Results are partial.');
+  return {
+    cards, warnings, recommendations: cards.map(card => card.name), focus_card: params.focus_card,
+    focus: focus ? deckCard(focus) : undefined, query_count: queries, failed_searches: failed, filtered_printings: filtered,
+  };
 }

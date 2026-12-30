@@ -99,3 +99,60 @@ export const queryOutput = {
   },
   required: ['status', 'unmatched', 'confidence', 'tested'],
 } satisfies Tool['outputSchema'];
+
+const numeric = { type: 'number' };
+const counts = { type: 'object', additionalProperties: integer };
+const arrayOf = (items: object) => ({ type: 'array', items });
+const recordOf = (properties: Record<string, object>, required = Object.keys(properties)) =>
+  ({ type: 'object' as const, properties, required });
+
+const deckCard = recordOf({
+  ...printing, roles: strings, oracle_text: text, mana_value: numeric, mana_cost: text,
+  type_line: text, color_identity: strings, prices, price_fetched_at: text,
+}, ['name', 'roles', 'oracle_text', 'mana_value', 'type_line', 'color_identity']);
+const report = { warnings: strings, recommendations: strings };
+const row = recordOf({
+  name: text, quantity: integer, set: text, printing: text, line: integer, tags: strings, annotations: strings,
+}, ['name', 'quantity', 'line', 'tags', 'annotations']);
+const rows = arrayOf(row);
+const deckFields = {
+  ...report, requested_cards: integer, total_cards: integer, mana_curve: counts,
+  type_breakdown: counts, color_breakdown: counts, rarity_breakdown: counts,
+  playable_land_sources: integer, average_cmc: numeric, recommendations_omitted: flag,
+  cards: arrayOf(recordOf({ ...deckCard.properties, requested_name: text, quantity: integer, commander: flag },
+    [...deckCard.required, 'requested_name', 'quantity', 'commander'])),
+  sections: recordOf({ commander: rows, mainboard: rows, sideboard: rows, companion: rows, maybeboard: rows }),
+  diagnostics: arrayOf(recordOf({ line: integer, message: text })),
+  unresolved: strings, unpriced: strings,
+  quotes: arrayOf(recordOf({ name: text, price: numeric, quantity: integer, evidence: text, specified: flag })),
+  key_cards: arrayOf(recordOf({ name: text, reasons: strings })),
+};
+export const deckOutput = recordOf({ ...deckFields, format: text, strategy: text }, Object.keys(deckFields));
+
+const batchFields = {
+  ...report, analysis_type: text, total_cards: integer,
+  cards: arrayOf(recordOf({ ...deckCard.properties, requested_name: text, legalities },
+    [...deckCard.required, 'requested_name'])),
+};
+export const batchOutput = recordOf({
+  ...batchFields, format: text, legality: { type: 'object', additionalProperties: counts },
+  pricing: recordOf({ currency: text, known_total: numeric, priced: integer, unpriced: integer }),
+  composition: recordOf({ mana_curve: counts, color_symbols: counts, color_identity: counts, multiple_costs: flag }),
+  synergy: recordOf({ types: counts, keywords: counts, mechanics: counts }),
+}, Object.keys(batchFields));
+
+const candidates = { ...report, cards: arrayOf(deckCard), query: text, sampled: integer, evidence: text };
+export const staplesOutput = recordOf({ ...candidates, tier: text, format: text });
+export const alternativesOutput = recordOf({ ...candidates, target: deckCard, direction: text, fuzzy: flag });
+const synergyFields = {
+  ...report, focus_card: text, query_count: integer, failed_searches: integer, filtered_printings: integer,
+  cards: arrayOf(recordOf({ ...deckCard.properties, layer: text, query: text, evidence: text },
+    [...deckCard.required, 'layer', 'evidence'])),
+};
+export const synergyOutput = recordOf({ ...synergyFields, focus: deckCard }, Object.keys(synergyFields));
+
+const lands = arrayOf(recordOf({ name: text, count: integer, reason: text }));
+export const manaOutput = recordOf({
+  ...report, land_count: integer, color_distribution: counts, verification_query: text,
+  land_recommendations: recordOf({ basics: lands, duals: lands, utility: lands, budget_alternatives: lands }),
+});
