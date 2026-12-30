@@ -19,6 +19,13 @@ import {
   SCRYFALL_LANGUAGE_CODES,
 } from "./scryfall-languages.js";
 
+export function validateOptionalChoice(value: unknown, label: string, choices: readonly string[]): string | undefined {
+  if (value && (typeof value !== "string" || !choices.includes(value))) {
+    throw new ValidationError(`${label} must be one of: ${choices.join(", ")}`);
+  }
+  return typeof value === "string" ? value : undefined;
+}
+
 /** Keep manually validated counts in sync with the advertised tool schema. */
 export function validateCount(
   value: unknown,
@@ -212,7 +219,7 @@ export function validateLanguageCode(langCode: string): void {
  */
 export function validateDateString(dateStr: string): void {
   const date = new Date(dateStr);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || isNaN(date.getTime()) ||
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || Number.isNaN(date.getTime()) ||
       date.toISOString().slice(0, 10) !== dateStr) {
     throw new ValidationError("Invalid date format. Use ISO 8601 format (YYYY-MM-DD)");
   }

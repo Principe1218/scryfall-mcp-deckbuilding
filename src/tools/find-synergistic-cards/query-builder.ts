@@ -1,3 +1,4 @@
+import { comboQueries } from './combos.js';
 import { ScryfallCard } from '../../types/scryfall-api.js';
 import { cardManaValue, cardOracleText, cardTypeLine } from '../../utils/card-faces.js';
 import { SynergyLayer, SynergyParams, SynergyQuery } from './types.js';
@@ -501,6 +502,7 @@ export function buildSynergyCandidates(
   const baseQuery = buildBaseQuery(effectiveParams);
 
   const synergyType = params.synergy_type;
+  if (synergyType === 'combo') return focusCard ? comboQueries(focusCard, baseQuery) : [];
   if (!focusCard || (synergyType === 'theme' && params.focus_card.toLowerCase() !== focusCard.name.toLowerCase())) {
     add('thematic', getThemeBasedSynergies(params.focus_card, baseQuery, synergyType));
     // A fuzzy card match may suggest useful queries if the theme has no hits.

@@ -1,10 +1,12 @@
+import type { ToolResponse } from '../types/mcp-registry.js';
+import { functionalRoles, removalTargets, roles, type CardRole } from '../utils/card-roles.js';
 import { cardManaValue, cardTypeLine } from '../utils/card-faces.js';
 import { ScryfallClient } from '../services/scryfall-client.js';
 import { validateCount } from '../utils/validators.js';
 import { ValidationError, ScryfallAPIError } from '../types/mcp-types.js';
 import { formatPriceEvidence, formatSearchResultsAsText } from '../utils/formatters.js';
 import { resolveCardName } from '../services/card-lookup.js';
-import { ScryfallCard } from '../types/scryfall-api.js';
+import { ScryfallCard, ScryfallSearchResponse } from '../types/scryfall-api.js';
 import { normalizeLowercaseString, normalizeTrimmedString } from '../utils/input-normalization.js';
 import { excludeLogicalCardFromQuery, isSameLogicalCard } from '../utils/card-identity.js';
 
@@ -23,7 +25,7 @@ interface SearchAlternativesInput {
  */
 export class SearchAlternativesTool {
   readonly name = 'search_alternatives';
-  readonly description = 'Find price, type, and mana-value heuristic candidates; not verified functional upgrades';
+  readonly description = 'Find role, price, type, and mana-value heuristic candidates; not verified functional upgrades';
 
   readonly inputSchema = {
     type: 'object' as const,
@@ -55,7 +57,7 @@ export class SearchAlternativesTool {
       preserve_function: {
         type: 'boolean',
         default: true,
-        description: 'Constrain primary card type and nearby mana value; does not establish functional equivalence'
+        description: 'Match a recognized primary Oracle role, type and nearby mana value. Unknown roles use a labeled type and mana-value fallback.'
       },
       limit: {
         type: 'integer',
@@ -147,98 +149,17 @@ export class SearchAlternativesTool {
     };
   }
 
-  async execute(args: unknown) {
+  async execute(args: unknown): Promise<ToolResponse> {
     try {
       // Validate parameters
       const params = this.validateParams(args);
 
-      // First, get the target card to analyze its properties
-      let resolution;
-      try {
-        resolution = await resolveCardName(this.scryfallClient, params.target_card, 'card_prices');
-      } catch (error) {
-        if (error instanceof ScryfallAPIError && error.status === 404) {
-          return {
-            content: [
-              {
-                type: 'text',
-                text: `Target card not found: "${params.target_card}". Please check the card name.`
-              }
-            ],
-            isError: true
-          };
-        }
-        throw error;
+      const resolution = await this.resolveTarget(params.target_card);
+      if (!resolution) {
+        const text = `Target card not found: "${params.target_card}". Please check the card name.`;
+        return { content: [{ type: 'text', text }], isError: true };
       }
-
-      const { card: targetCard, fuzzy } = resolution;
-      const targetPrice = Number.parseFloat(targetCard.prices?.usd ?? '');
-      if (
-        (params.direction === 'cheaper' || params.direction === 'upgrade') &&
-        !Number.isFinite(targetPrice)
-      ) {
-        return {
-          content: [{
-            type: 'text',
-            text: `Target card needs a USD price before ${params.direction} alternatives can be compared.`
-          }],
-          isError: true
-        };
-      }
-
-      // Build search query for alternatives
-      const { filters, minPrice, maxPrice } = this.buildAlternativesQuery(targetCard, params, targetPrice);
-      const query = excludeLogicalCardFromQuery(filters, targetCard);
-
-      // Execute search
-      const results = await this.scryfallClient.searchCards({
-        query,
-        limit: params.limit,
-        order: this.getOrderForDirection(params.direction),
-        unique: 'cards'
-      });
-
-      // Check the displayed printing against the same bounds as the query.
-      const alternatives = results.data.filter(card => {
-        if (isSameLogicalCard(card, targetCard)) return false;
-        const usd = Number.parseFloat(card.prices?.usd ?? '');
-        if (params.direction === 'cheaper' && !(usd < targetPrice)) return false;
-        if (params.direction === 'upgrade' && !(usd > targetPrice)) return false;
-        return (maxPrice === undefined || usd <= maxPrice) && (minPrice === undefined || usd >= minPrice);
-      });
-      const filteredResults = {
-        ...results,
-        total_cards: alternatives.length === results.data.length ? results.total_cards : alternatives.length,
-        data: alternatives
-      };
-
-      // Format results
-      let responseText = `**Alternatives for ${targetCard.name}** (${params.direction}):\n`;
-      if (fuzzy) responseText += 'Fuzzy match: ' + params.target_card + ' -> ' + targetCard.name + '\n';
-      if (Number.isFinite(targetPrice)) {
-        responseText += 'Target price: USD ' + targetPrice.toFixed(2) + ' ' + formatPriceEvidence(targetCard) + '\n';
-      }
-      responseText += '*Candidates use primary type, nearby mana value, price, and sort-order heuristics. They are not verified functional replacements or upgrades.*\n\n';
-      
-      if (filteredResults.data.length === 0) {
-        responseText += `No ${params.direction} alternatives found for "${targetCard.name}"`;
-        if (params.format) {
-          responseText += ` in ${params.format}`;
-        }
-        responseText += '. Try adjusting your search criteria.';
-      } else {
-        responseText += formatSearchResultsAsText(filteredResults, 1, params.limit, { allowPageNavigation: false });
-      }
-
-      return {
-        content: [
-          {
-            type: 'text',
-            text: responseText
-          }
-        ]
-      };
-
+      return await this.searchCandidates(params, resolution);
     } catch (error) {
       // Handle validation errors
       if (error instanceof ValidationError) {
@@ -264,6 +185,96 @@ export class SearchAlternativesTool {
         isError: true
       };
     }
+  }
+
+  private async resolveTarget(identifier: string) {
+    try {
+      return await resolveCardName(this.scryfallClient, identifier, 'card_prices');
+    } catch (error) {
+      if (error instanceof ScryfallAPIError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  private async searchCandidates(
+    params: ReturnType<SearchAlternativesTool['validateParams']>,
+    resolution: Awaited<ReturnType<typeof resolveCardName>>
+  ) {
+    const { card: targetCard } = resolution;
+    const targetPrice = Number.parseFloat(targetCard.prices?.usd ?? '');
+    if (
+      (params.direction === 'cheaper' || params.direction === 'upgrade') &&
+      !Number.isFinite(targetPrice)
+    ) {
+      return {
+        content: [{
+          type: 'text',
+          text: `Target card needs a USD price before ${params.direction} alternatives can be compared.`
+        }],
+        isError: true
+      };
+    }
+
+    // Build search query for alternatives
+    const { filters, minPrice, maxPrice } = this.buildAlternativesQuery(targetCard, params, targetPrice);
+    const targetRoles = params.preserve_function ? functionalRoles(targetCard) : [];
+    const primary = targetRoles[0];
+    const query = excludeLogicalCardFromQuery(primary ? filters + ' ' + roles[primary].query : filters, targetCard);
+
+    // Execute search
+    const results = await this.scryfallClient.searchCards({
+      query,
+      limit: primary ? Math.min(175, Math.max(30, params.limit * 3)) : params.limit,
+      order: this.getOrderForDirection(params.direction, params.format),
+      unique: 'cards'
+    });
+
+    // Check the displayed printing against the same bounds as the query.
+    const eligible = results.data.filter(card =>
+      !isSameLogicalCard(card, targetCard) &&
+      matchesPrice(card, params.direction, targetPrice, minPrice, maxPrice));
+    const alternatives = primary ? rankAlternatives(eligible, targetRoles, targetCard) : eligible;
+    const filteredResults = {
+      ...results,
+      total_cards: !primary && alternatives.length === results.data.length ? results.total_cards : alternatives.length,
+      has_more: !primary && results.has_more,
+      data: alternatives
+    };
+
+    return this.formatAlternatives(params, resolution, targetPrice, primary, results.data.length, filteredResults);
+  }
+
+  private formatAlternatives(
+    params: ReturnType<SearchAlternativesTool['validateParams']>,
+    { card: targetCard, fuzzy }: Awaited<ReturnType<typeof resolveCardName>>,
+    targetPrice: number, primary: CardRole | undefined, sampled: number, filteredResults: ScryfallSearchResponse
+  ) {
+    let responseText = `**Alternatives for ${targetCard.name}** (${params.direction}):\n`;
+    if (fuzzy) responseText += 'Fuzzy match: ' + params.target_card + ' -> ' + targetCard.name + '\n';
+    if (Number.isFinite(targetPrice)) {
+      responseText += 'Target price: USD ' + targetPrice.toFixed(2) + ' ' + formatPriceEvidence(targetCard) + '\n';
+    }
+    responseText += describeRoleMatch(params.preserve_function, primary, sampled);
+    responseText += '*Candidates are not verified functional replacements or upgrades. Compare targets, costs and restrictions.*\n\n';
+
+    if (filteredResults.data.length === 0) {
+      responseText += `No ${params.direction} alternatives found for "${targetCard.name}"`;
+      if (params.format) {
+        responseText += ` in ${params.format}`;
+      }
+      responseText += '. Try adjusting your search criteria.';
+    } else {
+      responseText += formatSearchResultsAsText(filteredResults, 1, params.limit, { allowPageNavigation: false });
+    }
+
+    return {
+      content: [
+        {
+          type: 'text',
+          text: responseText
+        }
+      ]
+    };
   }
 
   /**
@@ -327,16 +338,48 @@ export class SearchAlternativesTool {
   /**
    * Get sort order based on direction
    */
-  private getOrderForDirection(direction: string): string {
+  private getOrderForDirection(direction: string, format?: string): string {
     switch (direction) {
       case 'cheaper':
         return 'usd';
       case 'upgrade':
-        return 'edhrec';
+        return format === 'commander' ? 'edhrec' : 'cmc';
       case 'similar':
         return 'name';
       default:
         return 'name';
     }
   }
+}
+
+function matchesPrice(
+  card: ScryfallCard, direction: string, targetPrice: number, minPrice?: number, maxPrice?: number
+): boolean {
+  const usd = Number.parseFloat(card.prices?.usd ?? '');
+  if (!Number.isFinite(usd)) return direction === 'similar' && minPrice === undefined && maxPrice === undefined;
+  if (direction === 'cheaper' && usd >= targetPrice) return false;
+  if (direction === 'upgrade' && usd <= targetPrice) return false;
+  return (maxPrice === undefined || usd <= maxPrice) && (minPrice === undefined || usd >= minPrice);
+}
+
+function rankAlternatives(cards: ScryfallCard[], target: CardRole[], focus: ScryfallCard): ScryfallCard[] {
+  const mana = cardManaValue(focus);
+  const targets = target[0] === 'targeted removal' ? removalTargets(focus) : new Set<string>();
+  const ranked = cards.map(card => {
+    const matches = functionalRoles(card);
+    const compatible = !targets.size || [...removalTargets(card)].some(type => targets.has(type));
+    return {
+      card, primary: compatible && matches.includes(target[0]),
+      overlap: target.filter(role => matches.includes(role)).length,
+      distance: Math.abs(cardManaValue(card) - mana),
+    };
+  }).filter(item => item.primary);
+  ranked.sort((a, b) => b.overlap - a.overlap || a.distance - b.distance);
+  return ranked.map(item => item.card);
+}
+
+function describeRoleMatch(preserve: boolean, primary: CardRole | undefined, examined: number): string {
+  if (!preserve) return 'Functional matching disabled.\n';
+  if (!primary) return 'No recognized role. Using type and mana value as a fallback.\n';
+  return `Required Oracle role: ${primary}. Ranked by shared roles and mana value among ${examined} sampled cards.\n`;
 }

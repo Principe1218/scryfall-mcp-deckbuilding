@@ -358,22 +358,25 @@ describe("FindSynergisticCardsTool", () => {
     ).toBe(8);
   });
 
-  it("stops searching once the first query already returns enough unique results", async () => {
+  it("shares slots across searches even when the first query fills the limit", async () => {
     const searchCards = vi.fn().mockResolvedValueOnce({
       object: "list",
       total_cards: 2,
       has_more: false,
       data: [createCard("a"), createCard("b")],
-    });
+    }).mockResolvedValueOnce({ data: [createCard("a"), createCard("c")] });
 
     const tool = new FindSynergisticCardsTool({
       getCard: vi.fn().mockRejectedValue(new ScryfallAPIError("not found", 404, "not_found")),
       searchCards,
     } as never);
 
-    await tool.execute({ focus_card: "artifact token theme", limit: 2 });
+    const result = await tool.execute({ focus_card: "artifact token theme", limit: 2 });
 
-    expect(searchCards).toHaveBeenCalledTimes(1);
+    expect(searchCards).toHaveBeenCalledTimes(2);
+    expect(result.content[0].text).toContain("**Card A**");
+    expect(result.content[0].text).toContain("**Card C**");
+    expect(result.content[0].text).not.toContain("**Card B**");
   });
 
   it("adds a partial-failure note when some search queries fail", async () => {

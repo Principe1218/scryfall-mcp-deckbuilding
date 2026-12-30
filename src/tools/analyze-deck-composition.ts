@@ -1,3 +1,4 @@
+import { identifyKeyCards } from './key-cards.js';
 import { ScryfallClient } from '../services/scryfall-client.js';
 import { isCardName, priceObservation } from '../services/card-lookup.js';
 import { currentRequestSignal } from '../services/request-context.js';
@@ -6,7 +7,7 @@ import { Color, Rarity, ScryfallCard } from '../types/scryfall-api.js';
 import { normalizeLowercaseString } from '../utils/input-normalization.js';
 import { defaultDeckSize } from '../utils/deck-size.js';
 import { calculateLandCount } from './suggest-mana-base/planner.js';
-import { isFrontFaceLand, cardManaValue, cardOracleText, cardTypeLine } from '../utils/card-faces.js';
+import { isFrontFaceLand, cardManaValue, cardTypeLine } from '../utils/card-faces.js';
 import { formatPriceEvidence } from '../utils/formatters.js';
 import { validateSetCode } from '../utils/validators.js';
 import {
@@ -31,6 +32,7 @@ export interface DeckCardEntry {
   name: string;
   quantity: number;
   printing?: string;
+  commander?: boolean;
 }
 
 interface PriceEntry {
@@ -112,21 +114,26 @@ function parseDeckLine(line: string): DeckCardEntry {
 export function parseDeckListEntries(deckList: string): DeckCardEntry[] {
   const entries = new Map<string, DeckCardEntry>();
   let includeSection = true;
+  let commander = false;
 
   for (const rawLine of deckList.split(/\r?\n/)) {
     const line = rawLine.trim();
     const section = DECK_SECTIONS.get(line.toLowerCase());
     if (section !== undefined) {
       includeSection = section;
+      commander = line.toLowerCase() === 'commander';
       continue;
     }
     if (!line || !includeSection) continue;
 
     const entry = parseDeckLine(line);
+    if (commander) entry.commander = true;
     const key = JSON.stringify([entry.name, entry.printing]);
     const existing = entries.get(key);
-    if (existing) existing.quantity += entry.quantity;
-    else entries.set(key, entry);
+    if (existing) {
+      existing.quantity += entry.quantity;
+      if (commander) existing.commander = true;
+    } else entries.set(key, entry);
   }
 
   return [...entries.values()];
@@ -266,7 +273,7 @@ export class AnalyzeDeckCompositionTool {
       }
 
       // Analyze composition
-      const analysis = this.analyzeComposition(deckEntries, cardData);
+      const analysis = this.analyzeComposition(deckEntries, cardData, params.strategy);
       
       // Generate recommendations
       const recommendationsOmitted = analysis.totalCards !== analysis.requestedCards;
@@ -381,11 +388,6 @@ export class AnalyzeDeckCompositionTool {
 
     // Rarity breakdown
     analysis.rarityBreakdown[rarity] = (analysis.rarityBreakdown[rarity] || 0) + quantity;
-
-    // Key cards (mythic/rare with relevant abilities)
-    if ((rarity === 'mythic' || rarity === 'rare') && cardOracleText(card) && !analysis.keyCards.includes(card.name)) {
-      analysis.keyCards.push(card.name);
-    }
   }
 
   private recordPrice(analysis: DeckCompositionAnalysis, card: ScryfallCard, entry: DeckCardEntry): void {
@@ -404,7 +406,7 @@ export class AnalyzeDeckCompositionTool {
   /**
    * Analyze deck composition
    */
-  private analyzeComposition(deckEntries: DeckCardEntry[], cardData: Map<string, ScryfallCard>): DeckCompositionAnalysis {
+  private analyzeComposition(deckEntries: DeckCardEntry[], cardData: Map<string, ScryfallCard>, strategy: string): DeckCompositionAnalysis {
     const analysis: DeckCompositionAnalysis = {
       requestedCards: deckEntries.reduce((sum, entry) => sum + entry.quantity, 0),
       totalCards: 0,
@@ -419,6 +421,7 @@ export class AnalyzeDeckCompositionTool {
       keyCards: []
     };
 
+    const resolved: { card: ScryfallCard; quantity: number; commander?: boolean }[] = [];
     let totalCMC = 0;
     let nonlandCount = 0;
     
@@ -441,10 +444,12 @@ export class AnalyzeDeckCompositionTool {
         nonlandCount += quantity;
       }
       
+      resolved.push({ card, quantity, commander: entry.commander });
       this.recordCardDetails(analysis, card, quantity);
       this.recordPrice(analysis, card, entry);
     }
     
+    analysis.keyCards = identifyKeyCards(resolved, strategy);
     analysis.averageCMC = nonlandCount > 0 ? totalCMC / nonlandCount : 0;
     
     analysis.quotes.sort((a, b) => b.price - a.price);
@@ -636,7 +641,7 @@ export class AnalyzeDeckCompositionTool {
     // Key cards
     if (analysis.keyCards.length > 0) {
       response += `⭐ **Key Cards:**\n`;
-      for (const cardName of analysis.keyCards.slice(0, 8)) {
+      for (const cardName of analysis.keyCards) {
         response += `• ${cardName}\n`;
       }
     }

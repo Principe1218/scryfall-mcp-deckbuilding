@@ -4,6 +4,7 @@ import { additionalCombat, additionalUpkeep } from './query-builder.js';
 import { SynergyCard } from './types.js';
 
 function generateSynergyExplanation(card: SynergyCard, focusOracle: string, cardOracle: string): string {
+  if (card._combo_reason) return card._combo_reason;
   if (additionalUpkeep.test(focusOracle) && cardOracle.includes('beginning of your upkeep')) {
     return 'This trigger can repeat during additional upkeep steps, including any costs or drawbacks.';
   }
@@ -96,17 +97,23 @@ export function formatResultsWithSynergyExplanations(
   return output;
 }
 
-export function prioritizeResultsByLayer(results: SynergyCard[]): SynergyCard[] {
-  const layerPriority = { semantic: 3, exact: 2, thematic: 1 };
-
-  return results.sort((a, b) => {
-    const aPriority = layerPriority[a._synergy_layer as keyof typeof layerPriority] || 0;
-    const bPriority = layerPriority[b._synergy_layer as keyof typeof layerPriority] || 0;
-
-    if (aPriority !== bPriority) {
-      return bPriority - aPriority;
+// Take one card per distinct search before taking second choices. Within
+// each round keep the query priority and Scryfall order from the search.
+export function diversifyResults(results: SynergyCard[], limit: number): SynergyCard[] {
+  const groups = new Map<string, SynergyCard[]>();
+  for (const card of results) {
+    const key = card._synergy_query ?? '';
+    const group = groups.get(key) ?? [];
+    group.push(card);
+    groups.set(key, group);
+  }
+  const selected: SynergyCard[] = [];
+  const rounds = Math.max(0, ...Array.from(groups.values(), group => group.length));
+  for (let round = 0; round < rounds; round++) {
+    for (const group of groups.values()) {
+      if (selected.length >= limit) return selected;
+      if (group[round]) selected.push(group[round]);
     }
-
-    return (a.edhrec_rank || 999999) - (b.edhrec_rank || 999999);
-  });
+  }
+  return selected;
 }

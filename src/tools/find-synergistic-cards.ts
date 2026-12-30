@@ -1,6 +1,6 @@
 import { ScryfallClient } from '../services/scryfall-client.js';
 import { currentRequestSignal } from '../services/request-context.js';
-import { validateCount } from '../utils/validators.js';
+import { validateCount, validateOptionalChoice } from '../utils/validators.js';
 import { RateLimitError, ValidationError, ScryfallAPIError } from '../types/mcp-types.js';
 import { MagicFormat, ScryfallCard } from '../types/scryfall-api.js';
 import { isSameLogicalCard } from '../utils/card-identity.js';
@@ -14,7 +14,7 @@ import {
 } from './find-synergistic-cards/query-builder.js';
 import {
   formatResultsWithSynergyExplanations,
-  prioritizeResultsByLayer
+  diversifyResults
 } from './find-synergistic-cards/result-formatter.js';
 import {
   FindSynergisticCardsInput,
@@ -54,7 +54,7 @@ export class FindSynergisticCardsTool {
       synergy_type: {
         type: 'string',
         enum: ['tribal', 'combo', 'archetype', 'keyword', 'theme', 'mechanic'],
-        description: 'Type of synergy to discover'
+        description: 'Combo searches require a focus card and look for complementary Oracle text. Candidates are unverified.'
       },
       format: {
         type: 'string',
@@ -116,19 +116,9 @@ export class FindSynergisticCardsTool {
       throw new ValidationError('Focus card is required and must be a string');
     }
 
-    if (normalizedSynergyType) {
-      const validTypes = ['tribal', 'combo', 'archetype', 'keyword', 'theme', 'mechanic'];
-      if (typeof normalizedSynergyType !== 'string' || !validTypes.includes(normalizedSynergyType)) {
-        throw new ValidationError(`Synergy type must be one of: ${validTypes.join(', ')}`);
-      }
-    }
-
-    if (normalizedFormat) {
-      const validFormats = ['standard', 'modern', 'legacy', 'vintage', 'commander', 'pioneer', 'brawl', 'standardbrawl'];
-      if (typeof normalizedFormat !== 'string' || !validFormats.includes(normalizedFormat)) {
-        throw new ValidationError(`Format must be one of: ${validFormats.join(', ')}`);
-      }
-    }
+    const { properties } = this.inputSchema;
+    const synergyType = validateOptionalChoice(normalizedSynergyType, 'Synergy type', properties.synergy_type.enum);
+    const format = validateOptionalChoice(normalizedFormat, 'Format', properties.format.enum);
 
     if (normalizedExcludeColors && typeof normalizedExcludeColors !== 'string') {
       throw new ValidationError('Exclude colors must be a string');
@@ -158,8 +148,8 @@ export class FindSynergisticCardsTool {
 
     return {
       focus_card: normalizedFocusCard,
-      synergy_type: typeof normalizedSynergyType === 'string' ? normalizedSynergyType : undefined,
-      format: typeof normalizedFormat === 'string' ? normalizedFormat as MagicFormat : undefined,
+      synergy_type: synergyType,
+      format: format as MagicFormat | undefined,
       exclude_colors: typeof normalizedExcludeColors === 'string' ? normalizedExcludeColors : undefined,
       max_cmc: params.max_cmc,
       include_lands: includeLands,
@@ -174,147 +164,125 @@ export class FindSynergisticCardsTool {
       // Validate parameters
       const params = this.validateParams(args);
 
-      // Try to get the focus card to analyze its properties
-      let focusCard = null;
-      try {
-        focusCard = await this.scryfallClient.getCard({ identifier: params.focus_card });
-      } catch (error) {
-        // If card not found, treat focus_card as a theme/keyword
-        if (!(error instanceof ScryfallAPIError && error.status === 404)) {
-          throw error;
-        }
-      }
-
-      // Build synergy search queries
-      const candidates = buildSynergyCandidates(focusCard, params);
-      const primaryQueries = this.prioritizeQueries(
-        candidates.filter(candidate => !candidate.fallback),
-        MAX_PRIMARY_QUERY_CANDIDATES
-      );
-
-      // Execute searches with multi-layered strategy
-      const filteredPrintings = new Set<string>();
-      const primarySearch = await this.searchQueries(
-        primaryQueries, params, focusCard, filteredPrintings
-      );
-      const allResults = primarySearch.results;
-      let failedSearches = primarySearch.failedSearches;
-      let queryCount = primaryQueries.length;
-
-      // A long theme must not consume its own fallback budget.
-      if (allResults.length === 0) {
-        const fallbackCandidates: SynergyQuery[] = focusCard
-          ? candidates.filter(candidate => candidate.fallback)
-          : getFallbackQueries(params.focus_card, buildBaseQuery(params)).map(query => ({ query, layer: 'thematic' }));
-        const fallbackQueries = this.prioritizeQueries(fallbackCandidates, MAX_FALLBACK_QUERY_CANDIDATES);
-        queryCount += fallbackQueries.length;
-        const fallbackSearch = await this.searchQueries(
-          fallbackQueries, params, focusCard, filteredPrintings
-        );
-        allResults.push(...fallbackSearch.results);
-        failedSearches += fallbackSearch.failedSearches;
-      }
-
-      // Prioritize results by synergy layer (semantic > exact > thematic)
-      const prioritizedResults = prioritizeResultsByLayer(allResults);
-
-      // Limit results
-      const finalResults = prioritizedResults.slice(0, params.limit);
-
-      // Format response
-      let responseText = `**Synergistic cards for "${params.focus_card}"**`;
-      if (params.synergy_type) {
-        responseText += ` (${params.synergy_type} synergy)`;
-      }
-      responseText += ':\n\n';
-
-      if (queryCount === 0) {
-        responseText += 'No supported search pattern matched the focus card. No candidate search was run. Try a specific ability or theme.';
-      } else if (failedSearches === queryCount) {
-        return { content: [{ type: 'text', text: 'All candidate searches failed. Please retry.' }], isError: true };
-      } else if (finalResults.length === 0) {
-        responseText += `No synergistic cards found for "${params.focus_card}"`;
-        if (params.format) {
-          responseText += ` in ${params.format}`;
-        }
-        responseText += '. Try adjusting your search criteria or synergy type.';
-      } else {
-        const mockSearchResponse = {
-          object: 'list' as const,
-          total_cards: finalResults.length,
-          has_more: false,
-          data: finalResults
-        };
-        responseText += formatResultsWithSynergyExplanations(mockSearchResponse, focusCard);
-      }
-
-      if (failedSearches > 0) {
-        responseText += `\n\n⚠️ Some Scryfall searches failed (${failedSearches}). Results shown are partial.`;
-      }
-
-      if (filteredPrintings.size > 0) {
-        responseText += `\n\nFiltered ${filteredPrintings.size} cards that did not match legality, Arena, or color-identity constraints.`;
-      }
-
-      return {
-        content: [
-          {
-            type: 'text',
-            text: responseText
-          }
-        ]
-      };
-
+      const focusCard = await this.resolveFocus(params.focus_card);
+      return await this.searchCandidates(params, focusCard);
     } catch (error) {
-      // Handle validation errors
+      let text: string;
       if (error instanceof ValidationError) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Validation error: ${error.message}`
-            }
-          ],
-          isError: true
-        };
-      }
-
-      if (error instanceof RateLimitError) {
+        text = `Validation error: ${error.message}`;
+      } else if (error instanceof RateLimitError) {
         const retry = error.retryAfter ? ` Retry after ${error.retryAfter}s.` : '';
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Rate limit exceeded.${retry} Please wait and try again.`
-            }
-          ],
-          isError: true
-        };
+        text = `Rate limit exceeded.${retry} Please wait and try again.`;
+      } else if (error instanceof ScryfallAPIError && (error.status === 429 || error.status >= 500)) {
+        text = `Scryfall API error: ${error.message}`;
+      } else {
+        text = `Unexpected error: ${error instanceof Error ? error.message : 'Unknown error occurred'}`;
       }
-
-      if (error instanceof ScryfallAPIError && (error.status === 429 || error.status >= 500)) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Scryfall API error: ${error.message}`
-            }
-          ],
-          isError: true
-        };
-      }
-
-      // Generic error handling
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Unexpected error: ${error instanceof Error ? error.message : 'Unknown error occurred'}`
-          }
-        ],
-        isError: true
-      };
+      return { content: [{ type: 'text', text }], isError: true };
     }
+  }
+
+  private async resolveFocus(identifier: string): Promise<ScryfallCard | null> {
+    try {
+      return await this.scryfallClient.getCard({ identifier });
+    } catch (error) {
+      // A missing card may be a theme. Other failures must reach the caller.
+      if (error instanceof ScryfallAPIError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  private async searchCandidates(params: ValidatedSynergyParams, focusCard: ScryfallCard | null) {
+    // Build synergy search queries
+    const candidates = buildSynergyCandidates(focusCard, params);
+    const primaryQueries = this.prioritizeQueries(
+      candidates.filter(candidate => !candidate.fallback),
+      MAX_PRIMARY_QUERY_CANDIDATES
+    );
+
+    // Execute searches with multi-layered strategy
+    const filteredPrintings = new Set<string>();
+    const primarySearch = await this.searchQueries(
+      primaryQueries, params, focusCard, filteredPrintings
+    );
+    const allResults = primarySearch.results;
+    let failedSearches = primarySearch.failedSearches;
+    let queryCount = primaryQueries.length;
+
+    // A long theme must not consume its own fallback budget.
+    if (allResults.length === 0 && params.synergy_type !== 'combo') {
+      const fallbackCandidates: SynergyQuery[] = focusCard
+        ? candidates.filter(candidate => candidate.fallback)
+        : getFallbackQueries(params.focus_card, buildBaseQuery(params)).map(query => ({ query, layer: 'thematic' }));
+      const fallbackQueries = this.prioritizeQueries(fallbackCandidates, MAX_FALLBACK_QUERY_CANDIDATES);
+      queryCount += fallbackQueries.length;
+      const fallbackSearch = await this.searchQueries(
+        fallbackQueries, params, focusCard, filteredPrintings
+      );
+      allResults.push(...fallbackSearch.results);
+      failedSearches += fallbackSearch.failedSearches;
+    }
+
+    const finalResults = diversifyResults(allResults, params.limit);
+
+    return this.formatResponse(params, focusCard, finalResults, queryCount, failedSearches, filteredPrintings);
+  }
+
+  private formatResponse(
+    params: ValidatedSynergyParams, focusCard: ScryfallCard | null, finalResults: SynergyCard[],
+    queryCount: number, failedSearches: number, filteredPrintings: Set<string>
+  ) {
+    // Format response
+    let responseText = `**Synergistic cards for "${params.focus_card}"**`;
+    if (params.synergy_type) {
+      responseText += ` (${params.synergy_type} synergy)`;
+    }
+    responseText += ':\n\n';
+
+    if (params.synergy_type === 'combo') {
+      responseText += 'Unverified combo candidates only. A match does not establish a complete or infinite loop.\n\n';
+      if (!queryCount) {
+        responseText += 'No supported combo pattern found. Use a specific card with complementary abilities.';
+        return { content: [{ type: 'text', text: responseText }] };
+      }
+    }
+
+    if (queryCount === 0) {
+      responseText += 'No supported search pattern matched the focus card. No candidate search was run. Try a specific ability or theme.';
+    } else if (failedSearches === queryCount) {
+      return { content: [{ type: 'text', text: 'All candidate searches failed. Please retry.' }], isError: true };
+    } else if (finalResults.length === 0) {
+      responseText += `No synergistic cards found for "${params.focus_card}"`;
+      if (params.format) {
+        responseText += ` in ${params.format}`;
+      }
+      responseText += '. Try adjusting your search criteria or synergy type.';
+    } else {
+      const searchResponse = {
+        object: 'list' as const,
+        total_cards: finalResults.length,
+        has_more: false,
+        data: finalResults
+      };
+      responseText += formatResultsWithSynergyExplanations(searchResponse, focusCard);
+    }
+
+    if (failedSearches > 0) {
+      responseText += `\n\n⚠️ Some Scryfall searches failed (${failedSearches}). Results shown are partial.`;
+    }
+
+    if (filteredPrintings.size > 0) {
+      responseText += `\n\nFiltered ${filteredPrintings.size} cards that did not match legality, Arena, or color-identity constraints.`;
+    }
+
+    return {
+      content: [
+        {
+          type: 'text',
+          text: responseText
+        }
+      ]
+    };
   }
 
   private prioritizeQueries(queries: SynergyQuery[], maxQueries: number): SynergyQuery[] {
@@ -322,9 +290,19 @@ export class FindSynergisticCardsTool {
     for (const candidate of queries) {
       const query = candidate.query.trim();
       if (query && !unique.has(query)) unique.set(query, { ...candidate, query });
-      if (unique.size >= maxQueries) break;
     }
-    return [...unique.values()];
+    // Give each layer a turn, with an extra slot for direct interactions.
+    const layers: Record<SynergyQuery['layer'], SynergyQuery[]> = { semantic: [], exact: [], thematic: [] };
+    for (const candidate of unique.values()) layers[candidate.layer].push(candidate);
+    const ordered: SynergyQuery[] = [];
+    const cycle = [layers.semantic, layers.exact, layers.thematic, layers.semantic];
+    while (ordered.length < Math.min(unique.size, maxQueries)) {
+      for (const layer of cycle) {
+        const next = layer.shift();
+        if (next) ordered.push(next);
+      }
+    }
+    return ordered.slice(0, maxQueries);
   }
 
   private async searchQueries(
@@ -338,8 +316,9 @@ export class FindSynergisticCardsTool {
     const focusName = params.focus_card.toLowerCase();
     let failedSearches = 0;
 
-    for (const [index, { query, layer }] of queries.entries()) {
-      if (allResults.length >= params.limit) {
+    const sampleSize = Math.min(3, params.limit);
+    for (const [index, candidate] of queries.entries()) {
+      if (index >= sampleSize && allResults.length >= params.limit) {
         break;
       }
 
@@ -350,29 +329,12 @@ export class FindSynergisticCardsTool {
           allResults.length
         );
         const results = await this.scryfallClient.searchCards({
-          query,
+          query: candidate.query,
           limit: perQueryLimit,
-          order: 'edhrec'
+          order: params.format === 'commander' ? 'edhrec' : 'released'
         });
 
-        for (const card of results.data) {
-          if ((focusCard && isSameLogicalCard(card, focusCard)) || card.name.toLowerCase() === focusName) {
-            continue;
-          }
-          // An ineligible printing must not mask a later eligible printing
-          // of the same card. Count only cards that can actually be returned.
-          if (!this.matchesResultConstraints(card, constraints)) {
-            filteredPrintings.add(card.id);
-            continue;
-          }
-          if (allResults.some(result => isSameLogicalCard(result, card))) continue;
-
-          allResults.push({
-            ...card,
-            _synergy_layer: layer,
-            _synergy_query: query
-          });
-        }
+        this.collectMatches(results.data, candidate, focusCard, focusName, constraints, filteredPrintings, allResults);
       } catch (error) {
         currentRequestSignal()?.throwIfAborted();
         if (
@@ -390,6 +352,29 @@ export class FindSynergisticCardsTool {
       results: allResults,
       failedSearches
     };
+  }
+
+  private collectMatches(
+    cards: ScryfallCard[], candidate: SynergyQuery, focus: ScryfallCard | null, focusName: string,
+    constraints: ReturnType<FindSynergisticCardsTool['getResultConstraints']>,
+    filtered: Set<string>, selected: SynergyCard[]
+  ): void {
+    for (const card of cards) {
+      if (focus && isSameLogicalCard(card, focus)) continue;
+      if (card.name.toLowerCase() === focusName) continue;
+      if (!this.matchesResultConstraints(card, constraints)) {
+        filtered.add(card.id);
+        continue;
+      }
+      if (candidate.matchesPartner && !candidate.matchesPartner(card)) continue;
+      if (selected.some(result => isSameLogicalCard(result, card))) continue;
+      selected.push({
+        ...card,
+        _synergy_layer: candidate.layer,
+        _synergy_query: candidate.query,
+        _combo_reason: candidate.reason,
+      });
+    }
   }
 
   private getPerQueryLimit(

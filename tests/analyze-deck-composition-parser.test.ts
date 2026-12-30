@@ -40,7 +40,7 @@ describe('parseDeckListEntries', () => {
 
   it('preserves Arena set and collector suffixes as printing identifiers', () => {
     expect(parseDeckListEntries('Commander\n1 Sanar, Unfinished Genius (SOS) 223\n\nDeck\n5 Island (SOS) 274')).toEqual([
-      { name: 'Sanar, Unfinished Genius', quantity: 1, printing: 'sos/223' },
+      { name: 'Sanar, Unfinished Genius', quantity: 1, printing: 'sos/223', commander: true },
       { name: 'Island', quantity: 5, printing: 'sos/274' },
     ]);
   });
@@ -66,7 +66,7 @@ describe('parseDeckListEntries', () => {
       'Main Deck',
       '1 Arcane Signet',
     ].join('\n'))).toEqual([
-      { name: 'Atraxa, Praetors\' Voice', quantity: 1 },
+      { name: 'Atraxa, Praetors\' Voice', quantity: 1, commander: true },
       { name: 'Sol Ring', quantity: 1 },
       { name: 'Arcane Signet', quantity: 1 },
     ]);
