@@ -13,18 +13,17 @@ export function parseRetryAfterSeconds(value?: string, now = Date.now()): number
   return Number.isFinite(timestamp) ? Math.max(0, Math.ceil((timestamp - now) / 1000)) : undefined;
 }
 
-interface QueuedRequest {
+interface QueuedRequest extends RateLimiterExecuteOptions {
   run: () => Promise<unknown>;
   resolve: (value?: unknown) => void;
   reject: (error: Error) => void;
   timestamp: number;
   settled: boolean;
-  minIntervalMs?: number;
-  signal?: AbortSignal;
   cleanup?: () => void;
 }
 
 export interface RateLimiterExecuteOptions {
+  skipDuringCooldown?: boolean;
   minIntervalMs?: number;
   signal?: AbortSignal;
 }
@@ -40,7 +39,7 @@ export class RateLimiter {
   private processing = false;
   private consecutiveErrors = 0;
   private readonly maxQueueSize: number;
-  private activeTimeouts = new Set<NodeJS.Timeout>();
+  private readonly activeTimeouts = new Set<NodeJS.Timeout>();
   private activeRequest: QueuedRequest | null = null;
   private activeSleepReject: ((error: Error) => void) | null = null;
   private resetGeneration = 0;
@@ -48,10 +47,10 @@ export class RateLimiter {
   private circuitOpenedAt: number | null = null;
 
   constructor(
-    private minInterval: number = EnvValidators.rateLimitMs(process.env.RATE_LIMIT_MS),
-    private maxRetries: number = RATE_LIMIT_CONFIG.maxRetries,
-    private backoffMultiplier: number = RATE_LIMIT_CONFIG.backoffMultiplier,
-    private maxBackoffMs: number = RATE_LIMIT_CONFIG.maxBackoffMs
+    private readonly minInterval: number = EnvValidators.rateLimitMs(process.env.RATE_LIMIT_MS),
+    private readonly maxRetries: number = RATE_LIMIT_CONFIG.maxRetries,
+    private readonly backoffMultiplier: number = RATE_LIMIT_CONFIG.backoffMultiplier,
+    private readonly maxBackoffMs: number = RATE_LIMIT_CONFIG.maxBackoffMs
   ) {
     this.maxQueueSize = EnvValidators.rateLimitQueueMax(process.env.RATE_LIMIT_QUEUE_MAX);
   }
@@ -61,6 +60,10 @@ export class RateLimiter {
    */
   async execute<T>(operation: () => Promise<T>, options: RateLimiterExecuteOptions = {}): Promise<T> {
     options.signal?.throwIfAborted();
+    const remaining = this.nextAllowedRequestTime - Date.now();
+    if (options.skipDuringCooldown && remaining > 0) {
+      throw new RateLimitError('Rate limit exceeded', Math.ceil(remaining / 1000));
+    }
     return new Promise<T>((resolve, reject) => {
       if (this.queue.length >= this.maxQueueSize) {
         return reject(new RateLimitError('Queue capacity exceeded'));
@@ -71,6 +74,7 @@ export class RateLimiter {
         reject,
         timestamp: Date.now(),
         settled: false,
+        skipDuringCooldown: options.skipDuringCooldown,
         minIntervalMs: options.minIntervalMs,
         signal: options.signal,
       };
@@ -137,8 +141,8 @@ export class RateLimiter {
   /**
    * Waits for rate limit clearance before proceeding
    */
-  async waitForClearance(): Promise<void> {
-    await this.execute(async () => undefined);
+  waitForClearance(): Promise<void> {
+    return this.execute(() => Promise.resolve());
   }
 
   private dispatch(request: QueuedRequest): Promise<unknown> {
@@ -341,7 +345,14 @@ export class RateLimiter {
     const retrySeconds = Math.max(30, parseRetryAfterSeconds(retryAfter, now) ?? 0);
     const delay = Math.max(this.getCurrentBackoffDelay(), retrySeconds * 1000);
     this.nextAllowedRequestTime = Math.max(this.nextAllowedRequestTime, now + delay);
-    return Math.ceil((this.nextAllowedRequestTime - now) / 1000);
+    const seconds = Math.ceil((this.nextAllowedRequestTime - now) / 1000);
+    // Optional requests may already be waiting behind the request that received the 429.
+    this.queue = this.queue.filter(request => {
+      if (!request.skipDuringCooldown) return true;
+      this.rejectRequest(request, new RateLimitError('Rate limit exceeded', seconds));
+      return false;
+    });
+    return seconds;
   }
 
   /**
@@ -352,9 +363,7 @@ export class RateLimiter {
       return false;
     }
 
-    if (this.circuitOpenedAt === null) {
-      this.circuitOpenedAt = Date.now();
-    }
+    this.circuitOpenedAt ??= Date.now();
 
     return Date.now() - this.circuitOpenedAt < this.maxBackoffMs;
   }

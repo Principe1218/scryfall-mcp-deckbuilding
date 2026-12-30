@@ -13,7 +13,7 @@ The project currently supports:
 ### Tools
 
 - `search_cards`: Run Scryfall card searches with paging, sorting, and optional price filtering.
-- `get_card`: Fetch one card by name, set/collector number, or Scryfall ID.
+- `get_card`: Fetch one card by name, set/collector number, or Scryfall ID, with optional official rulings.
 - `get_card_prices`: Return price data with optional format context and alternatives.
 - `random_card`: Get a random card with optional filters.
 - `search_sets`: Search and filter Magic sets.
@@ -270,6 +270,27 @@ HTTP_HOST=127.0.0.1 HTTP_PORT=3000 npm run start:http
 ```
 
 ## Example Tool Calls
+
+### `get_card` with official rulings
+
+```json
+{
+  "identifier": "Thassa's Oracle",
+  "include_rulings": true,
+  "include_image": false
+}
+```
+
+By default `get_card` omits rulings and makes no rulings request. When enabled, the tool checks the resolved printing, including when a face or translation is selected. It returns dated Wizards of the Coast entries (`source: "wotc"`) in text and `structuredContent.rulings.entries`. Scryfall editorial notes are excluded. The rulings apply to the card as a whole. Check the returned name if the match was fuzzy.
+
+| `rulings.status` | Meaning |
+| --- | --- |
+| `complete` | The list was checked. An empty array means no official rulings were listed. |
+| `partial` | Scryfall indicated more pages. Only the first was checked. |
+| `rate_limited` | Card details remain available. Respect `retry_after_seconds` when provided. |
+| `unavailable` | The rulings request failed or returned invalid data. Card details remain available. |
+
+A cache miss costs at most one extra request. Results include the [Scryfall rulings](https://scryfall.com/docs/api/rulings) API link on success. The server caches successful pages for 24 hours per printing, including empty lists. Concurrent lookups share the request. During a shared cooldown the server can use cached rulings and skips uncached ones.
 
 ### `build_scryfall_query`
 

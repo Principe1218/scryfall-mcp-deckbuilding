@@ -55,6 +55,7 @@ export const GetCardParamsSchema = z.object({
   ).optional(),
   lang: normalizedEnum(SCRYFALL_LANGUAGE_CODES).optional().default("en"),
   face: normalizedEnum(["front", "back"]).optional(),
+  include_rulings: z.boolean().optional().default(false),
   include_image: z.boolean().optional().default(true),
 });
 

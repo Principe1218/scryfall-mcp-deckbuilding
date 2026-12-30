@@ -188,6 +188,8 @@ export class ScryfallMCPServer {
         }
         return result;
       } catch (error) {
+        // Caller cancellation ends the request without a tool failure.
+        if (extra?.signal?.aborted && error === extra.signal.reason) throw error;
         const toolError =
           error instanceof Error
             ? new ToolExecutionError(name, error, undefined, requestId)

@@ -22,6 +22,28 @@ export const cardOutput = {
   required: [...printingFields, 'type_line', 'set_name', 'rarity', 'prices', 'legalities'],
 } satisfies Tool['outputSchema'];
 
+export const cardDetailOutput = {
+  ...cardOutput,
+  properties: {
+    ...cardOutput.properties,
+    rulings: {
+      type: 'object',
+      properties: {
+        status: { enum: ['complete', 'partial', 'rate_limited', 'unavailable'] },
+        url: text, retry_after_seconds: integer, message: text,
+        entries: {
+          type: 'array', items: {
+            type: 'object',
+            properties: { source: { const: 'wotc' }, published_at: text, comment: text },
+            required: ['source', 'published_at', 'comment'],
+          },
+        },
+      },
+      required: ['status', 'entries', 'message'],
+    },
+  },
+} satisfies Tool['outputSchema'];
+
 export const searchOutput = {
   type: 'object',
   properties: {
