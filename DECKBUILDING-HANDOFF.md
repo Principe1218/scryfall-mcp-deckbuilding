@@ -1,8 +1,9 @@
 # Scryfall MCP deckbuilding handoff
 
-**Resume with P2B — mana planning and current-price budgeting.** P1, P2A and P2A.1 are committed on `main`. The last feature commit is `f1d61b3`. The repository guidance was updated afterward in `610d236`. The working tree was clean before this handoff.
+**Original roadmap closed at `b4b03a6`.** All planned features through P3A are on `main`.
+Pricing covers current quotes only. The [stabilization audit](#open-findings) is in progress.
 
-Start with [AGENTS.md](AGENTS.md), [REPOSITORY.md](REPOSITORY.md) and the applicable files in [agent-rules](agent-rules/). Check `git status -sb` and recent commits in case this handoff has aged. The [README](README.md#commander-context) describes the current user-facing contracts. Read [SCRYFALL_COMPLIANCE.md](SCRYFALL_COMPLIANCE.md) before changing upstream requests.
+Start with [AGENTS.md](AGENTS.md), [REPOSITORY.md](REPOSITORY.md) and the applicable files in [agent-rules](agent-rules/). Check `git status -sb` and recent commits. The [README](README.md#commander-context) describes the current user-facing contracts. Read [SCRYFALL_COMPLIANCE.md](SCRYFALL_COMPLIANCE.md) before changing upstream requests.
 
 ## Completed work
 
@@ -11,6 +12,12 @@ Start with [AGENTS.md](AGENTS.md), [REPOSITORY.md](REPOSITORY.md) and the applic
 | P1 | `78b152b`, `e9e22d4` | More accurate deck and mana analysis, shared role detection, key-card reasons, legality and identity filtering, role-aware alternatives and diversified synergy searches. |
 | P2A | `ebe1f8e` | Arena, Moxfield, Archidekt and plain-text imports, multiple commanders, five preserved sections, tags, printing details and line diagnostics. All 15 tools advertise output schemas and return structured results alongside text on success. |
 | P2A.1 | `f1d61b3` | Shared Commander context across four suggestion tools, identity-safe alternatives, budget staple ranking, removal tags, attack-trigger support, Commander size warnings and role benchmarks, fuzzy lookup disclosure and bounded Oracle query fallback. Includes the subsequent SonarLint refactors. |
+| P2B | `1bfd24b`, `fe27c64`, `12db659` | Commander land estimates, colored sources, casting simulations and budgeted named lands. |
+| P2B | `b6a40b0` | Current deck cost, missing quotes, budget limits and swaps with estimated savings. |
+| P2C | `c56d764` | Expanded card roles and contextual synergy scoring with partner evidence. |
+| P2D | `4308a59` | Archetype inference, explained strength, consistency, mana, interaction and synergy scores, and Commander bracket estimates. |
+| P3A | `e4c4903` | ManaBox and Moxfield collection matching, owned-only filters and missing-copy purchase lists. |
+| P3A | `08b3fb0` | Optional official rulings with caching and rate-limit handling. |
 
 ### Contracts to preserve
 
@@ -20,35 +27,63 @@ Start with [AGENTS.md](AGENTS.md), [REPOSITORY.md](REPOSITORY.md) and the applic
 - Keep `content` and `structuredContent` consistent. Update [output schemas](src/types/tool-outputs.ts) and [SDK contract tests](tests/structured-results.test.ts) together. Tool errors use `isError`. Empty successful searches remain valid.
 - The current role and synergy logic is heuristic. Commander ranges are guidelines. Combo candidates are unverified. A successful query test only confirms a result count.
 
-## Remaining roadmap
+## Stabilization audit
 
-The order below is proposed.
+The first pass at `b4b03a6` covered all 15 tools registered in [server.ts](src/server.ts).
+The [SDK suite](tests/structured-results.test.ts) checks successful calls and tool errors for every tool,
+plus selected empty results. A separate one-off probe used the compiled server, the SDK's in-memory
+transport and synthetic Scryfall responses. Each tool returned nonempty text and schema-valid structured
+content for one representative request. This checks response shape. Card accuracy and agreement between
+text and structured values still need review.
 
-| Order | Phase | Scope | Complexity |
-| --- | --- | --- | --- |
-| 1 | P2B | Commander land estimates, colored sources, casting consistency and named lands within budget | Large |
-| 2 | P2B | Current deck cost, missing quotes, budget constraints and suggested swaps with estimated savings | Medium–large |
-| 3 | P2C | Expand role classification and contextual synergy scoring across the deck | Large |
-| 4 | P2D | Infer archetype and provide explainable deck scores and Commander Bracket estimates | Large |
-| 5 | P3A | Collection-aware recommendations from ManaBox or Moxfield CSV | Large |
-| 6 | P3A | Optional official rulings alongside card lookup | Small–medium |
+The probe changed one top-level field at a time in a valid request. It tried a wrong type
+(`{}`, or a string for object fields), explicit `null`, an unknown string for enums and one above
+each numeric maximum. All 30 invalid enum strings and all 11 over-limit values produced tool errors.
+Of 109 fields, five accepted the wrong type. Of 109 null cases, 18 succeeded and one caused an SDK error.
+The table lists only exceptions. A dash means no exception in that column.
 
-## P2B starting point
+| Tool | Wrong type accepted | Explicit null accepted or failed at SDK |
+| --- | --- | --- |
+| `search_cards` | — | — |
+| `show_card_search` | — | `limit` |
+| `get_card` | — | — |
+| `get_card_prices` | — | — |
+| `random_card` | — | — |
+| `search_sets` | — | — |
+| `query_rules` | — | `section`, `exact_match` |
+| `build_scryfall_query` | — | — |
+| `validate_brawl_commander` | — | — |
+| `batch_card_analysis` | `currency` | `format` (SDK error), `currency`, `include_suggestions` |
+| `search_format_staples` | `tier` | `tier`, `role` |
+| `search_alternatives` | — | `format`, `preserve_function` |
+| `find_synergistic_cards` | — | `synergy_type`, `format`, `exclude_colors`, `include_lands`, `arena_only` |
+| `analyze_deck_composition` | `strategy` | `format`, `strategy` |
+| `suggest_mana_base` | `strategy`, `budget` | `strategy`, `budget` |
 
-The original report was a black-red aggro Commander deck with average mana value 2.9. The planner produced 36 lands, 16 Swamps, 16 Mountains and four generic fixing slots. The [planner](src/tools/suggest-mana-base/planner.ts) adjusts strategy ratios only below 2.5 or above 4 average mana value, then clamps Commander to 36–40. Manual `color_intensity` already works. There is no automatic deck-wide pip analysis. The [deck analyzer](src/tools/analyze-deck-composition.ts) separately reports a 36–38 Commander guideline.
+### Open findings
 
-### Suggested implementation order
+1. **Batch analysis can return invalid structured output.** Call `batch_card_analysis` with
+   `{"card_list":["Lightning Bolt"],"analysis_type":"prices","format":false}`.
+   The [validator](src/tools/batch-card-analysis.ts) skips falsy values and echoes the supplied format.
+   The SDK rejects the result with `-32602` because `data/format` must be a string. Zero and null also
+   reproduce this. Reject invalid formats before lookup with `isError: true` and no structured content.
+2. **Two tools fail when arguments are omitted.** Compare `client.callTool({ name: "random_card" })`
+   with the same call including `arguments: {}`. Repeat for `search_sets`. Both tools accept the empty
+   object but reject omitted arguments. [Dispatch](src/server.ts) passes undefined to object validators.
+   Test both forms and preserve missing-required-input errors for the other tools.
+3. **Invalid options silently select defaults.** For example, `batch_card_analysis` uses USD for
+   `currency: {}`, and `suggest_mana_base` uses moderate pricing for `budget: {}`. Check each field
+   in the table against existing caller expectations before tightening validation. Keep documented
+   defaults for omitted values and preserve valid case and whitespace normalization.
 
-1. **Make land estimates explainable.** Start in [suggest-mana-base.ts](src/tools/suggest-mana-base.ts), its [types](src/tools/suggest-mana-base/types.ts), planner and [formatter](src/tools/suggest-mana-base/formatter.ts). Evaluate the proposed Karsten-style estimate `31.42 + 3.13 × average spell mana value − 0.28 × cheap draw/ramp count`. Verify the original source and definitions before adoption. Decide how to handle commanders, modal lands, overlapping roles and missing inputs. Keep the current behavior available when inputs are insufficient. Share the resulting estimate with deck analysis.
-2. **Calculate colored source needs.** Reuse [deck parsing](src/tools/deck-list.ts), [face helpers](src/utils/card-faces.ts) and [roles](src/utils/card-roles.ts). Weight pips by copies and consider early turns, repeated symbols, hybrid costs and tapped lands. Document manual override precedence. Distinguish sources from slots because a dual can supply two colors but occupies one slot.
-3. **Recommend real lands.** Verify identity, legality, availability and price before naming a land. Keep counts balanced, respect singleton exceptions and explain unfilled slots. Retain the verification query. Preserve Brawl and 60-card behavior.
-4. **Build current-price budgeting.** Reuse [card lookup and quote freshness](src/services/card-lookup.ts), [batch analysis](src/tools/batch-card-analysis/analyzers.ts) and [alternatives](src/tools/search-alternatives.ts). Multiply by quantity, distinguish exact printings from estimates, show unknown prices separately and calculate savings against comparable quotes. Preserve function, identity and legality when proposing swaps.
+### Next checks
 
-### Later phases
-
-- **P2C** — Improve detection of interaction, protection, recursion, graveyard hate, finishers and repeatable engines. Distinguish enablers, payoffs, costs and drawbacks. Rank by mechanical fit before popularity. Preserve explicit tribal and combo searches.
-- **P2D** — Use role coverage and strategy to explain consistency, mana, interaction and synergy scores. For Brackets, verify current guidance and data sources first. Surface Game Changers, mass land denial, extra turns and known two-card combos with evidence. Keep bracket estimates separate from legality and deck strength.
-- **P3A** — Let players filter to owned cards or see missing quantities and purchases. Keep collection data local where possible. Make rulings optional and account for request limits.
+- Turn the reproductions into permanent SDK regression tests before fixing the validators. Check that
+  the tested tool names match `listTools()` so a new tool cannot silently escape coverage.
+- Compare text and structured values for partial results, missing quotes, empty searches, throttling
+  and incomplete decks. Check nested objects and arrays separately from the top-level probes.
+- Exercise representative Commander, Brawl and 60-card lists. Verify the examples below, then check
+  request counts, cache reuse and behavior over stdio and HTTP. No live Scryfall calls were made in this pass.
 
 ## Regression and verification checklist
 
@@ -75,8 +110,6 @@ git diff --check
 
 The build compiles and runs Vitest. HTTP integration tests need localhost listeners. Verify changed tools over stdio and HTTP with the compiled server when feasible.
 
-**Last verification before handoff.** P2A.1 passed 960 tests in 54 files with 88.45% statement coverage, plus type checking, lint and live stdio/HTTP checks. After the final three SonarLint refactors, type checking, lint and 155 targeted tests passed. The full suite and SonarLint were not rerun after those refactors. Recheck the baseline before attributing failures to P2B.
-
-## Suggested next prompt
-
-> Read DECKBUILDING-HANDOFF.md and the repository guidance. Start P2B with the Commander land-count estimator and its regression tests. Explain the assumptions in both text and structured results and preserve existing non-Commander behavior.
+**Audit baseline at `b4b03a6`.** Node 24 type checking, lint, TypeScript compilation and
+`npm run test:coverage` passed. All 1,100 tests passed across 62 files with 90.08% statement coverage.
+The one-off audit probes are separate from those totals. The findings above remain open.
