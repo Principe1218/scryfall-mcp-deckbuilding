@@ -372,10 +372,12 @@ A set without a collector number triggers a name lookup and a line-specific diag
 
 ### Commander context
 
-Pass an exact `commander` name or printing to `find_synergistic_cards`, `search_alternatives`, `search_format_staples` or `suggest_mana_base`. This supplies the deck’s color identity and defaults the format to Commander. It assumes a single chosen commander and does not certify eligibility. An explicit `color_identity` (or `color_requirements` for mana) can narrow the colors. For partners, supply the combined colors directly. Alternative searches also require both names.
+Use either `commander` (one exact name or printing) or `commander_names` (one or two exact names) with `find_synergistic_cards`, `search_alternatives`, `search_format_staples` or `suggest_mana_base`. Both inputs default to Commander. Supply every active commander. The server cannot infer an omitted partner from a standalone search.
 
-- `find_synergistic_cards` uses the commander as the focus unless you specify `focus_card`. Attack triggers prioritize additional combats and haste. Per-creature triggers also look for token producers and team buffs. Explicit tribal, theme, keyword and combo requests keep their respective search modes.
-- `search_alternatives` accepts `{"target_card":"Phyrexian Arena","direction":"cheaper","commander":"Ingris Stingerquill"}`. Commander searches require either `commander` or `commander_names` for all three directions. Colors alone are rejected. When using `commander_names` without explicit colors, the search uses the target’s color identity. Other formats remain unrestricted unless colors are supplied.
+Commander requests check each resolved leader's legality and eligibility and validate pairs, including named partners, matching Partner groups, Friends forever, Backgrounds and Doctor's companions. The tools combine Scryfall color identities in WUBRG order (`C` for colorless). An explicit `color_identity` or mana `color_requirements` can narrow that set. Pregame color choices are not inferred.
+
+- `find_synergistic_cards` uses the first commander as the focus unless you specify `focus_card`. Attack triggers prioritize additional combats and haste. Per-creature triggers also look for token producers and team buffs. Explicit tribal, theme, keyword and combo requests keep their respective search modes.
+- `search_alternatives` accepts `{"target_card":"Phyrexian Arena","direction":"cheaper","commander":"Ingris Stingerquill"}`. Commander searches require either `commander` or `commander_names` for all three directions. Colors alone are rejected. The search uses the leaders’ combined identity and blocks either leader across printings. Other formats remain unrestricted unless colors are supplied.
 - `search_format_staples` accepts `{"commander":"Ingris Stingerquill","tier":"budget","role":"removal"}`. Candidate rankings are heuristics within the sampled pool.
 - `suggest_mana_base` infers colors and defaults to 100 cards for Commander. Pass `C` for colorless.
 - `analyze_deck_composition` with `format: "commander"` checks the active count against 100 including commanders. It reports estimated `role_counts` and Commander ranges for ramp, draw, targeted removal, wipes, protection and lands. Counts can overlap. These are starting points for a complete deck, not legality requirements.
@@ -392,7 +394,7 @@ With 100 resolved active cards, one marked commander and known mainboard spell m
 
 #### Commander mana sources and casting consistency
 
-Pass a `deck_list` to `suggest_mana_base` to plan from actual costs. The list defaults to Commander and accepts the same text exports as deck analysis. Mark the commander or partners, supply a single `commander`, or provide `color_requirements`. The planner uses exact lookups and stops if an active card cannot be resolved. Inactive sections are excluded.
+Pass a `deck_list` to `suggest_mana_base` to plan from actual costs. The list defaults to Commander and accepts the same text exports as deck analysis. Mark the commander or partners, supply `commander` or `commander_names`, or provide `color_requirements`. The planner uses exact lookups and stops if an active card cannot be resolved. Inactive sections are excluded.
 
 ```json
 {
@@ -448,7 +450,7 @@ Scores are `null` for unresolved cards, fuzzy matches, import diagnostics or ins
 
 For `analyze_deck_composition`, use `format: "commander"` and mark one or both commanders under a `Commander` heading followed by `Deck`. For a flat list, pass `commander_names` with one or two exact names of active cards. This defaults the format to Commander and preserves card counts. Imported sections retain their original layout.
 
-Check `commanders.confirmed` before suggesting cuts and keep every card in `commanders.protected_cards`. Confirmation means an unambiguous designation, without checking format or partner legality. For uncertain lists, the tool reports possible leaders from front-face types and rules text and limits budget swaps to reprints until the player confirms. A cheaper printing of the same confirmed commander can still be suggested. In `search_alternatives`, pass `commander` to block replacement of that card across printings. For partners, pass confirmed `commanders.names` as `commander_names` to protect both names and supply their combined `color_identity` separately.
+Check `commanders.confirmed` before suggesting cuts and keep every card in `commanders.protected_cards`. Confirmation requires an unambiguous designation and valid leader or pair. It does not certify the whole deck. The tool returns `commanders.color_identity` for confirmed leaders and `null` otherwise. For uncertain lists, it reports possible leaders and limits budget swaps to reprints. Pass confirmed `commanders.names` as `commander_names` to protect all leaders in alternative searches.
 
 ### Commander bracket estimate
 

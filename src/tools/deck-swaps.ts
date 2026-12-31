@@ -5,6 +5,7 @@ import type { MagicFormat, ScryfallCard } from '../types/scryfall-api.js';
 import { cardManaCost, cardManaValue, cardOracleText, cardTypeLine, extractPrimaryCardType, hasModalLandBack, isFrontFaceLand } from '../utils/card-faces.js';
 import { cardOracleId, isSameLogicalCard } from '../utils/card-identity.js';
 import { functionalRoles, rankAlternatives, roles } from '../utils/card-roles.js';
+import { orderedColors } from '../utils/commander-rules.js';
 import { fitsIdentity, identityOf } from '../utils/commander.js';
 import { formatPriceEvidence } from '../utils/formatters.js';
 
@@ -20,7 +21,7 @@ export interface PricedEntry {
 function allowedColors(leaders: ScryfallCard[], target: ScryfallCard) {
   if (!leaders.length) return identityOf(target);
   const colors = leaders.map(identityOf).join('').replaceAll('c', '');
-  return [...new Set(colors)].join('') || 'c';
+  return orderedColors(colors) || 'c';
 }
 
 function replacementCriteria(target: PricedEntry, singleton: boolean) {

@@ -39,7 +39,7 @@ describe('Commander land estimates', () => {
 
   it('weights mainboard copies, counts overlap once and separates modal credit from playable sources', async () => {
     const cards = new Map<string, object>([
-      ['Chief', { cmc: 1, oracle_text: 'Draw a card.' }],
+      ['Chief', { type_line: 'Legendary Creature', legalities: { commander: 'legal' }, color_identity: ['R'], cmc: 1, oracle_text: 'Draw a card.' }],
       ['Both', { oracle_text: 'Add {R}. Draw a card.' }],
       ['Cycler', { cmc: 5, oracle_text: 'Cycling {R}' }],
       ['Plain', { cmc: 3, oracle_text: 'Draw a card.' }],

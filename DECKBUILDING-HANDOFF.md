@@ -1,7 +1,7 @@
 # Scryfall MCP deckbuilding handoff
 
 **Original roadmap closed at `b4b03a6`.** All planned features through P3A are on `main`.
-Pricing covers current quotes only. The [stabilization audit](#open-findings) is in progress.
+Pricing covers current quotes only. The [stabilization audit](#stabilization-audit) is in progress.
 
 Start with [AGENTS.md](AGENTS.md), [REPOSITORY.md](REPOSITORY.md) and the applicable files in [agent-rules](agent-rules/). Check `git status -sb` and recent commits. The [README](README.md#commander-context) describes the current user-facing contracts. Read [SCRYFALL_COMPLIANCE.md](SCRYFALL_COMPLIANCE.md) before changing upstream requests.
 
@@ -22,8 +22,8 @@ Start with [AGENTS.md](AGENTS.md), [REPOSITORY.md](REPOSITORY.md) and the applic
 ### Contracts to preserve
 
 - Only commanders and mainboard cards count toward composition. Keep sideboard, companion and maybeboard rows available. Distinguish missing cards from missing prices. Incomplete card resolution suppresses recommendations.
-- A single exact `commander` supplies identity and defaults the format to Commander. This does not certify eligibility. Partner lists parse correctly, but suggestion tools need the combined identity supplied explicitly without a commander.
-- Commander alternatives require `commander` or `commander_names`. For partners pass both exact names and combined colors. Names alone use the target’s color identity. Other formats remain unrestricted unless colors are supplied. Preserve both search filters and local identity checks.
+- Use either `commander` or `commander_names`. Commander suggestions validate leaders and pairs and derive combined colors in WUBRG order. Explicit colors can narrow the identity.
+- Commander alternatives require all leaders. Protect each across printings and preserve both query and local identity checks. Uncertain designations suppress role swaps.
 - Keep `content` and `structuredContent` consistent. Update [output schemas](src/types/tool-outputs.ts) and [SDK contract tests](tests/structured-results.test.ts) together. Tool errors use `isError`. Empty successful searches remain valid.
 - The current role and synergy logic is heuristic. Commander ranges are guidelines. Combo candidates are unverified. A successful query test only confirms a result count.
 
@@ -37,7 +37,7 @@ now checks the following behavior against all 15 tools in [the registry](src/ser
 - Invalid batch formats, including false, zero, null and blank strings, fail before card lookup.
   The client receives a tool error without structured content and can continue using the session.
 - Omitting `arguments` is equivalent to passing `{}`. Only `random_card` and `search_sets` accept both.
-- All 109 top-level inputs reject explicit null and a sample wrong type. Enum checks cover unknown
+- All top-level inputs reject explicit null and a sample wrong type. Enum checks cover unknown
   strings, blanks, false and zero. Numeric checks cover advertised bounds and fractional integer inputs.
   Omit optional fields to use defaults.
 
@@ -45,12 +45,13 @@ The test checks the example names against `listTools()` and uses synthetic Scryf
 Compiled stdio and loopback HTTP checks each exercised one invalid call per tool followed by a successful
 local rules lookup. No live Scryfall requests were needed.
 
-### Next checks
+### Commander stabilization
 
-- Compare text and structured values for partial results, missing quotes, empty searches, throttling
-  and incomplete decks. Check nested objects and arrays separately from the top-level probes.
-- Exercise representative Commander, Brawl and 60-card lists. Verify the examples below, then check
-  request counts, cache reuse and behavior over stdio and HTTP. No live Scryfall calls were made in this pass.
+[Commander tests](tests/commander-rules.test.ts) cover eligibility, partner combinations and protected targets.
+SDK fixtures cover nested inputs, partial results, missing quotes and throttling. A synthetic 100-card list
+uses two collection batches (75 and 25) and no additional requests when reordered on a warm cache.
+Compiled stdio and in-memory HTTP both recovered after a missing-commander error.
+Run the complete suite with localhost listeners in CI. These checks used no live Scryfall calls.
 
 ## Regression and verification checklist
 
@@ -77,5 +78,5 @@ git diff --check
 
 The build compiles and runs Vitest. HTTP integration tests need localhost listeners. Verify changed tools over stdio and HTTP with the compiled server when feasible.
 
-**Validation pass.** Node 24 type checking, lint, TypeScript compilation and `npm run test:coverage`
+**Earlier baseline before Commander stabilization.** Node 24 type checking, lint, TypeScript compilation and `npm run test:coverage`
 passed. All 1,102 tests passed across 62 files with 90.45% statement coverage.

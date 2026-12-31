@@ -166,7 +166,10 @@ it('protects a named leader in a flat list and keeps the mainboard eligible', as
 });
 
 it('protects both marked commanders and allows only reprint searches for uncertain lists', async () => {
-  const { tool, searchCards } = fixture([cheap], { Partner: card('Partner', '2.00', { type_line: 'Legendary Creature' }) });
+  const { tool, searchCards } = fixture([cheap], {
+    Chief: { ...chief, oracle_text: 'Partner' },
+    Partner: card('Partner', '2.00', { type_line: 'Legendary Creature', oracle_text: 'Partner' }),
+  });
   const leaders = ['Chief', 'Partner'];
   const result = await tool.execute({ ...deck, deck_list: 'Commander\nChief\nPartner\nDeck\nEngine' });
   expect(result.structuredContent?.commanders).toMatchObject({ confirmed: true, protected_cards: leaders });

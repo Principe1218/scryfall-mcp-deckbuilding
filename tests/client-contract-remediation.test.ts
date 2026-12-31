@@ -63,3 +63,41 @@ describe('card freshness and localization contracts', () => {
     await expect(client.getCard({ identifier: 'Test Card', lang: 'ja' })).rejects.toMatchObject({ status: 404 });
   });
 });
+
+it('batches 100 unique cards into 75 and 25 and serves a reordered repeat from cache', async () => {
+  const { AnalyzeDeckCompositionTool } = await import('../src/tools/analyze-deck-composition.js');
+  const cache = new CacheService();
+  const client = new ScryfallClient({
+    execute: (operation: () => Promise<unknown>) => operation(),
+    isCircuitOpen: () => false, recordSuccess: vi.fn(), recordError: vi.fn(),
+  } as never, cache);
+  const sizes: number[] = [];
+  const fetch = vi.fn(async (url: string, options: RequestInit) => {
+    expect(new URL(url).pathname).toBe('/cards/collection');
+    const { identifiers } = JSON.parse(String(options.body)) as { identifiers: { name: string }[] };
+    sizes.push(identifiers.length);
+    const data = identifiers.map(({ name }) => ({
+      id: name, name, color_identity: [], legalities: { commander: 'legal' }, prices: { usd: '1.00' },
+      type_line: name === 'Chief' ? 'Legendary Creature' : 'Artifact', cmc: 1, rarity: 'common',
+    }));
+    return new Response(JSON.stringify({ data: data.reverse(), not_found: [] }));
+  });
+  vi.stubGlobal('fetch', fetch);
+  try {
+    const tool = new AnalyzeDeckCompositionTool(client);
+    const library = Array.from({ length: 99 }, (_, index) => 'Spell ' + index);
+    const run = () => tool.execute({ format: 'commander', deck_list: 'Commander\nChief\nDeck\n' + library.join('\n') });
+    const cold = await run();
+    expect(cold.structuredContent).toMatchObject({ total_cards: 100, pricing: { known_total: 100 }, commanders: { confirmed: true } });
+    expect(sizes).toEqual([75, 25]);
+    library.reverse();
+    const warm = await run();
+    expect(warm.structuredContent?.total_cards).toBe(100);
+    expect(warm.structuredContent?.pricing.known_total).toBe(100);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    client.destroy();
+    cache.destroy();
+    vi.unstubAllGlobals();
+  }
+});

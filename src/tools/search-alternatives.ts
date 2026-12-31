@@ -1,9 +1,7 @@
 import { collectionInputs, formatOwnership, readCollection, ownership, type Inventory } from '../utils/collection.js';
-import { commanderContext, commanderInput, fitsIdentity, identityOf, normalizeColorIdentity } from '../utils/commander.js';
-import { commanderNamesInput, validateCommanderNames } from './deck-commanders.js';
-import { matchesPrintingName } from './deck-list.js';
+import { commanderContext, commanderInput, commanderNamesInput, fitsIdentity, normalizeColorIdentity } from '../utils/commander.js';
 import { alternativesOutput } from '../types/tool-outputs.js';
-import { deckCard } from '../utils/deck-results.js';
+import { deckCard, suggestionErrorMessage } from '../utils/deck-results.js';
 import type { ToolResponse } from '../types/mcp-registry.js';
 import { functionalRoles, rankAlternatives, roles, type CardRole } from '../utils/card-roles.js';
 import { cardManaValue, cardTypeLine, extractPrimaryCardType } from '../utils/card-faces.js';
@@ -17,7 +15,6 @@ import { normalizeLowercaseString, normalizeTrimmedString } from '../utils/input
 import { excludeLogicalCardFromQuery, isSameLogicalCard } from '../utils/card-identity.js';
 
 interface SearchAlternativesInput {
-  commander_names?: string[];
   color_identity?: string;
   target_card: string;
   direction: string;
@@ -41,8 +38,7 @@ export class SearchAlternativesTool {
     properties: {
       ...collectionInputs,
       commander: commanderInput,
-      commander_names: { ...commanderNamesInput, description: commanderNamesInput.description
-        + ' Protects targets only. Supply color_identity for combined partner colors.' },
+      commander_names: commanderNamesInput,
       color_identity: { type: 'string', description: 'Allowed deck colors, e.g. BR, Rakdos or colorless. Colors alone cannot identify commanders.' },
       target_card: {
         type: 'string',
@@ -93,7 +89,7 @@ export class SearchAlternativesTool {
    */
   private validateParams(args: unknown): {
     inventory?: Inventory;
-    commander_names?: string[];
+    leaders?: ScryfallCard[];
     color_identity?: string;
     target_card: string;
     direction: string;
@@ -127,10 +123,7 @@ export class SearchAlternativesTool {
       throw new ValidationError(`Direction must be one of: ${validDirections.join(', ')}`);
     }
 
-    const commander_names = validateCommanderNames(params.commander_names);
-    const format = validateOptionalChoice(normalizedFormat, 'Format', this.inputSchema.properties.format.enum)
-      ?? (commander_names ? 'commander' : undefined);
-    if (commander_names && format !== 'commander') throw new ValidationError('Commander names require Commander format.');
+    const format = validateOptionalChoice(normalizedFormat, 'Format', this.inputSchema.properties.format.enum);
 
     validatePriceBound(params.max_price, 'Max');
     validatePriceBound(params.min_price, 'Min');
@@ -143,7 +136,6 @@ export class SearchAlternativesTool {
     const limit = validateCount(params.limit, 'Limit', this.inputSchema.properties.limit);
 
     return {
-      commander_names,
       target_card: normalizedTargetCard,
       color_identity: identity,
       direction: normalizedDirection,
@@ -161,46 +153,24 @@ export class SearchAlternativesTool {
       const inventory = readCollection(args);
       const context = await commanderContext(this.scryfallClient, args, 'search');
       const params = this.validateParams(context.args);
-      if (params.format === 'commander' && !context.card && !params.commander_names) {
+      if (params.format === 'commander' && !context.leaders) {
         throw new ValidationError('Commander searches require commander or commander_names. Confirm all commanders before suggesting replacements.');
       }
       params.inventory = inventory;
+      params.leaders = context.leaders;
 
       const resolution = await this.resolveTarget(params.target_card);
       if (!resolution) {
         const text = `Target card not found: "${params.target_card}". Please check the card name.`;
         return { content: [{ type: 'text', text }], isError: true };
       }
-      if ((context.card && isSameLogicalCard(context.card, resolution.card))
-        || params.commander_names?.some(name => matchesPrintingName(resolution.card, name))) {
+      if (context.leaders?.some(leader => isSameLogicalCard(leader, resolution.card))) {
         throw new ValidationError('The designated commander is protected. Choose a mainboard card for replacement.');
       }
-      if (params.format === 'commander') params.color_identity ??= identityOf(resolution.card);
       return await this.searchCandidates(params, resolution);
     } catch (error) {
-      // Handle validation errors
-      if (error instanceof ValidationError) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Validation error: ${error.message}`
-            }
-          ],
-          isError: true
-        };
-      }
-
-      // Generic error handling
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Unexpected error: ${error instanceof Error ? error.message : 'Unknown error occurred'}`
-          }
-        ],
-        isError: true
-      };
+      const text = suggestionErrorMessage(error);
+      return { content: [{ type: 'text', text }], isError: true };
     }
   }
 
@@ -248,7 +218,9 @@ export class SearchAlternativesTool {
 
     // Check the displayed printing against the same bounds as the query.
     const eligible = results.data.filter(card =>
+      (params.format !== 'commander' || card.legalities?.commander === 'legal') &&
       (!params.inventory || params.inventory.allows(card)) && fitsIdentity(card, params.color_identity) && !isSameLogicalCard(card, targetCard) &&
+      !params.leaders?.some(leader => isSameLogicalCard(leader, card)) &&
       matchesPrice(card, params.direction, targetPrice, minPrice, maxPrice));
     const alternatives = primary ? rankAlternatives(eligible, targetRoles, targetCard) : eligible;
     const filteredResults = {
@@ -277,6 +249,7 @@ export class SearchAlternativesTool {
     responseText += '*Candidates are not verified functional replacements or upgrades. Compare targets, costs and restrictions.*\n\n';
 
     if (filteredResults.data.length === 0) {
+      for (const warning of filteredResults.warnings ?? []) responseText += warning + '\n';
       responseText += `No ${params.direction} alternatives found for "${targetCard.name}"`;
       if (params.format) {
         responseText += ` in ${params.format}`;

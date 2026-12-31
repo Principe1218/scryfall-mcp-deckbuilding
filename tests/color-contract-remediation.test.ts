@@ -68,7 +68,7 @@ describe('format staples color identity contract remediation', () => {
 
   it.each([
     ['grixis', 'id:ubr'],
-    ['naya', 'id:rgw'],
+    ['naya', 'id:wrg'],
     ['c', 'id:c'],
     ['colorless', 'id:c'],
   ])('keeps supported color identity %s mapped to %s', async (colorIdentity, expectedFilter) => {

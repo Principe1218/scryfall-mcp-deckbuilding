@@ -96,7 +96,7 @@ describe('priced Commander land plans', () => {
 
   it('rejects colors outside marked commander identity before searching for lands', async () => {
     const searchCards = vi.fn();
-    const getCard = vi.fn(async () => ({ name: 'Chief', color_identity: ['B'], type_line: 'Creature', mana_cost: '{B}' }));
+    const getCard = vi.fn(async () => ({ name: 'Chief', color_identity: ['B'], type_line: 'Legendary Creature', legalities: { commander: 'legal' }, mana_cost: '{B}' }));
     const tool = new SuggestManaBaseTool({ searchCards, getCard } as never);
     const result = await tool.execute({ ...args, deck_list: 'Commander\nChief' });
     expect(result.isError).toBe(true);

@@ -31,7 +31,7 @@ describe('Commander context', () => {
   const alternatives = { target_card: arena.name, direction: 'cheaper' };
   it.each([
     [{ commander: leader.name }, ['Black', 'Red', 'Colorless']],
-    [{ format: 'commander', commander_names: [leader.name] }, ['Black', 'Colorless']],
+    [{ format: 'commander', commander_names: [leader.name] }, ['Black', 'Red', 'Colorless']],
     [{ color_identity: 'Rakdos' }, ['Black', 'Red', 'Colorless']],
     [{ commander: leader.name, color_identity: 'R' }, ['Red', 'Colorless']],
     [{ format: 'modern' }, ['Black', 'Red', 'Colorless', 'Blue', 'Green', 'Jeskai']],
@@ -205,6 +205,9 @@ it('rejects alternate printings of the designated commander before searching', a
 
 it('blocks either confirmed partner by canonical name in alternatives', async () => {
   const client = fixture();
+  client.getCard.mockImplementation(async ({ identifier }) => ({
+    ...leader, name: identifier, id: identifier, oracle_text: 'Partner',
+  }));
   const tool = new SearchAlternativesTool(client as never);
   for (const target_card of [leader.name, arena.name]) {
     const result = await tool.execute({

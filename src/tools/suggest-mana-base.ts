@@ -1,10 +1,12 @@
+import { suggestionErrorMessage } from '../utils/deck-results.js';
 import { collectionInputs, readCollection } from '../utils/collection.js';
 import { nameLands, validateLandOptions } from './suggest-mana-base/named-lands.js';
 import { MAX_DECK_LIST_BYTES } from './deck-list.js';
 import { manaDeck, validateManaList } from './suggest-mana-base/deck.js';
 import { currentRequestSignal } from '../services/request-context.js';
 import type { ScryfallClient } from '../services/scryfall-client.js';
-import { commanderContext, commanderInput } from '../utils/commander.js';
+import { orderedColors } from '../utils/commander-rules.js';
+import { commanderContext, commanderInput, commanderNamesInput } from '../utils/commander.js';
 import { manaOutput } from '../types/tool-outputs.js';
 import { defaultDeckSize } from '../utils/deck-size.js';
 import { validateCount, validateOptionalChoice } from '../utils/validators.js';
@@ -41,6 +43,7 @@ export class SuggestManaBaseTool {
     properties: {
       ...collectionInputs,
       commander: commanderInput,
+      commander_names: commanderNamesInput,
       deck_list: {
         type: 'string', maxLength: MAX_DECK_LIST_BYTES,
         description: 'Optional Commander list for automatic source targets and full-library casting odds. Mark commanders and use exact names.'
@@ -96,7 +99,7 @@ export class SuggestManaBaseTool {
         description: 'Request utility_lands to reserve about 5% of land slots for utility lands.'
       },
       color_intensity: {
-        type: 'object',
+        type: 'object', additionalProperties: false,
         properties: {
           W: { type: 'number', minimum: 0, maximum: 10 },
           U: { type: 'number', minimum: 0, maximum: 10 },
@@ -107,7 +110,7 @@ export class SuggestManaBaseTool {
         description: 'Manual weights (0–10) override automatic allocation. Unspecified colors default to 5.'
       }
     },
-    anyOf: [{ required: ['color_requirements'] }, { required: ['commander'] }, { required: ['deck_list'] }]
+    anyOf: [{ required: ['color_requirements'] }, { required: ['commander'] }, { required: ['commander_names'] }, { required: ['deck_list'] }]
   };
 
   constructor(private readonly scryfallClient?: ScryfallClient) {}
@@ -126,7 +129,7 @@ export class SuggestManaBaseTool {
         throw new ValidationError(`Invalid color: ${color}. Use W, U, B, R, G or C alone`);
       }
     }
-    return [...new Set(colors)].join('');
+    return orderedColors(colors).toUpperCase();
   }
 
   private validateIntensity(intensity: ManaBaseParams['color_intensity'], colors: string): void {
@@ -221,7 +224,7 @@ export class SuggestManaBaseTool {
     const context = await commanderContext(this.scryfallClient, args, 'mana');
     const input = this.validateParams(context.args);
     if (inventory) enableCollectionLands(input);
-    const deck = await manaDeck(this.scryfallClient, input.deck_list, context.card);
+    const deck = await manaDeck(this.scryfallClient, input.deck_list, context.leaders);
     if (!input.color_requirements && !deck?.identity) {
       throw new ValidationError('Mark the commander in deck_list or supply color_requirements.');
     }
@@ -275,23 +278,8 @@ export class SuggestManaBaseTool {
       };
     } catch (error) {
       currentRequestSignal()?.throwIfAborted();
-      if (error instanceof ValidationError) {
-        return {
-          content: [{
-            type: 'text',
-            text: `Validation error: ${error.message}`
-          }],
-          isError: true
-        };
-      }
-
-      return {
-        content: [{
-          type: 'text',
-          text: `Unexpected error: ${error instanceof Error ? error.message : 'Unknown error occurred'}`
-        }],
-        isError: true
-      };
+      const text = suggestionErrorMessage(error);
+      return { content: [{ type: 'text', text }], isError: true };
     }
   }
 }

@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RateLimitError } from '../src/types/mcp-types.js';
 import { createConfiguredServer } from '../src/server.js';
 import type { ScryfallCard } from '../src/types/scryfall-api.js';
 
@@ -147,6 +148,39 @@ describe('structured tool results through the MCP SDK', () => {
     expect(text).not.toContain('alternative costs');
   });
 
+  it('keeps partial totals, missing prices and retry guidance consistent with text', async () => {
+    await client.listTools();
+    getCard.mockResolvedValueOnce(bolt).mockResolvedValueOnce({ ...bolt, name: 'Unknown price', prices: {} } as typeof bolt)
+      .mockRejectedValueOnce(new RateLimitError('Wait', 37));
+    const result = await client.callTool({ name: 'analyze_deck_composition', arguments: {
+      deck_list: '2 Lightning Bolt\nUnknown price\nThrottled', format: 'modern',
+    } });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      requested_cards: 4, total_cards: 3, unresolved: ['Throttled'], recommendations: [], recommendations_omitted: true,
+      pricing: { known_total: 1.66, priced: 2, unpriced: 1, unresolved: 1, complete: false, swaps: [] },
+      warnings: expect.arrayContaining([expect.stringContaining('Retry after 37s')]),
+    });
+    const text = (result.content as { text: string }[])[0].text;
+    for (const part of ['3 of 4','Retry after 37s','Known subtotal $1.66','Copies without quotes: 1',
+      'Unresolved copies: 1','Recommendations omitted','Throttled']) expect(text).toContain(part);
+  });
+
+  it('rejects invalid nested inputs and keeps the same session usable', async () => {
+    await client.listTools();
+    for (const args of [{ commander_names: [null] }, { commander_names: ['A','B','C'] },
+      { special_requirements: [true] }, { color_intensity: { W: -1 } }, { color_intensity: { G: 11 } },
+      { color_intensity: { U: '2' } }, { color_intensity: { X: 1 } }]) {
+      const result = await client.callTool({ name: 'suggest_mana_base', arguments: { color_requirements: 'WU', ...args } });
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toBeUndefined();
+    }
+    expect(getCard).not.toHaveBeenCalled();
+    const empty = await client.callTool({ name: 'search_cards', arguments: { query: 'nomatches' } });
+    expect(empty.structuredContent).toMatchObject({ total_cards: 0, cards: [] });
+    expect(empty.content).toMatchObject([{ text: expect.stringMatching(/found 0 cards|no cards/i) }]);
+  });
+
   it('advertises schemas, validates successful and empty results, and preserves tool errors', async () => {
     const { tools } = await client.listTools();
     const cases = [
@@ -176,7 +210,7 @@ describe('structured tool results through the MCP SDK', () => {
       }],
       ['suggest_mana_base', { deck_list: 'Commander\nAdrix and Nev, Twincasters (SLD) 1544\nDeck\nLightning Bolt' }, {
         mana_sources: { listed: 1, land_slots: 0, trials: 0, casting: [], pip_counts: { G: 1, U: 1, R: 1 } },
-        verification_query: 't:land ci<=gu f:commander',
+        verification_query: 't:land ci<=ug f:commander',
       }],
       ['suggest_mana_base', { format: 'commander', color_requirements: 'R', average_cmc: 1, cheap_draw_ramp_count: 0 }, {
         land_count: 35, land_estimate: { method: 'karsten', cheap_draw_ramp_count: 0 },

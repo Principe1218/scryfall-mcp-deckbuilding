@@ -5,7 +5,8 @@ import { AnalyzeDeckCompositionTool } from '../src/tools/analyze-deck-compositio
 import { castingChances, requirements, sourceTarget } from '../src/tools/suggest-mana-base/casting.js';
 
 const cards: Record<string, object> = {
-  Chief: { mana_cost: '{2}{B}{R}', color_identity: ['B', 'R'], cmc: 4 },
+  Chief: { type_line: 'Legendary Creature', legalities: { commander: 'legal' }, oracle_text: 'Partner', mana_cost: '{2}{B}{R}', color_identity: ['B', 'R'], cmc: 4 },
+  Partner: { type_line: 'Legendary Creature', legalities: { commander: 'legal' }, oracle_text: 'Partner', mana_cost: '{B}' },
   Black: { mana_cost: '{B}' },
   Red: { mana_cost: '{R}' },
   Double: { mana_cost: '{1}{B}{B}', cmc: 3 },
@@ -92,9 +93,9 @@ describe('Commander sources', () => {
 
   it('keeps required colorless distinct from generic and respects partner library size', async () => {
     const { planner } = fixture();
-    const result = await planner.execute({ ...args, deck_list: 'Commander\nChief\nBlack\nDeck\nVoid\nWastes\n97 Mountain' });
+    const result = await planner.execute({ ...args, deck_list: 'Commander\nChief\nPartner\nDeck\nVoid\nWastes\n97 Mountain' });
     expect(result.isError).toBe(true);
-    const plan = (await planner.execute({ ...args, deck_list: 'Commander\nChief\nBlack\nDeck\nVoid\nWastes\n96 Mountain' })).structuredContent!;
+    const plan = (await planner.execute({ ...args, deck_list: 'Commander\nChief\nPartner\nDeck\nVoid\nWastes\n96 Mountain' })).structuredContent!;
     expect(plan.mana_sources).toMatchObject({ library_size: 98, pip_counts: { C: 1, B: 2, R: 1 } });
     expect(plan.mana_sources!.requirements).toContainEqual(expect.objectContaining({ colors: 'C', sources: 1 }));
     expect(Object.values(plan.land_recommendations).flat().reduce((sum, row) => sum + row.count, 0)).toBe(plan.land_count);

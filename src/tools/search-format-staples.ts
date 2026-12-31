@@ -1,7 +1,8 @@
+import { isSameLogicalCard } from '../utils/card-identity.js';
 import { collectionInputs, formatOwnership, readCollection, ownership } from '../utils/collection.js';
-import { commanderContext, commanderInput, fitsIdentity, normalizeColorIdentity } from '../utils/commander.js';
+import { commanderContext, commanderInput, commanderNamesInput, fitsIdentity, normalizeColorIdentity } from '../utils/commander.js';
 import { staplesOutput } from '../types/tool-outputs.js';
-import { deckCard } from '../utils/deck-results.js';
+import { deckCard, suggestionErrorMessage } from '../utils/deck-results.js';
 import { cardRoles, type CardRole } from '../utils/card-roles.js';
 import { cardManaValue, isFrontFaceLand } from '../utils/card-faces.js';
 import type { ScryfallCard } from '../types/scryfall-api.js';
@@ -33,6 +34,7 @@ export class SearchFormatStaplesTool {
     properties: {
       ...collectionInputs,
       commander: commanderInput,
+      commander_names: commanderNamesInput,
       format: {
         type: 'string',
         enum: ['standard', 'modern', 'legacy', 'vintage', 'commander', 'pioneer', 'brawl', 'standardbrawl'],
@@ -66,7 +68,7 @@ export class SearchFormatStaplesTool {
         description: 'Number of results to return'
       }
     },
-    anyOf: [{ required: ['format'] }, { required: ['commander'] }]
+    anyOf: [{ required: ['format'] }, { required: ['commander'] }, { required: ['commander_names'] }]
   };
 
   constructor(private readonly scryfallClient: ScryfallClient) {}
@@ -74,30 +76,10 @@ export class SearchFormatStaplesTool {
   private normalizeColorIdentityQuery(colorIdentity: string): string {
     const normalized = colorIdentity.toLowerCase();
     
-    const colorMappings: Record<string, string> = {
-      grixis: 'id:ubr',
-      esper: 'id:wub',
-      bant: 'id:gwu',
-      naya: 'id:rgw',
-      jund: 'id:brg',
-      mardu: 'id:rwb',
-      temur: 'id:gur',
-      abzan: 'id:wbg',
-      jeskai: 'id:urw',
-      sultai: 'id:bug',
-      colorless: 'id:c'
-    };
-
-    if (Object.hasOwn(colorMappings, normalized)) {
-      return colorMappings[normalized];
+    const identity = normalizeColorIdentity(normalized);
+    if (identity && (identity.length > 1 || /^[wubrg]+$/.test(normalized) || identity === 'c')) {
+      return 'id:' + identity;
     }
-
-    if (/^[wubrg]+$/.test(normalized) || normalized === 'c') {
-      return `id:${normalized}`;
-    }
-
-    const guild = normalizeColorIdentity(normalized);
-    if (guild?.length === 2) return 'id:' + guild;
     throw new ValidationError('Color identity must be a supported color or color combination');
   }
 
@@ -178,7 +160,8 @@ export class SearchFormatStaplesTool {
         ...searchOrder(params.format, params.tier),
       });
 
-      const eligible = eligibleStaples(results.data, params).filter(card => !inventory || inventory.allows(card));
+      const eligible = eligibleStaples(results.data, params).filter(card =>
+        (!inventory || inventory.allows(card)) && !context.leaders?.some(leader => isSameLogicalCard(leader, card)));
       const data = ranked ? rankStaples(eligible, params.tier, params.role, params.format) : eligible;
       const evidence = describeTier(params.format, params.tier, results.data.length);
       const responseText = [
@@ -203,29 +186,8 @@ export class SearchFormatStaplesTool {
       };
 
     } catch (error) {
-      // Handle validation errors
-      if (error instanceof ValidationError) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Validation error: ${error.message}`
-            }
-          ],
-          isError: true
-        };
-      }
-
-      // Generic error handling
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Unexpected error: ${error instanceof Error ? error.message : 'Unknown error occurred'}`
-          }
-        ],
-        isError: true
-      };
+      const text = suggestionErrorMessage(error);
+      return { content: [{ type: 'text', text }], isError: true };
     }
   }
 
@@ -343,6 +305,7 @@ function eligibleStaples(cards: ScryfallCard[], params: SearchFormatStaplesInput
   const identity = normalizeColorIdentity(params.color_identity);
   const ceiling = params.tier === 'budget' ? Math.min(5, params.max_price ?? 5) : params.max_price;
   return cards.filter(card => {
+    if (params.format === 'commander' && card.legalities?.commander !== 'legal') return false;
     if (!fitsIdentity(card, identity)) return false;
     if (ceiling === undefined) return true;
     const price = Number(card.prices?.usd ?? Number.NaN);

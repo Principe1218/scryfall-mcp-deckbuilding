@@ -1,5 +1,5 @@
 import { collectionInputs, formatOwnership, readCollection, ownership, type Inventory } from '../utils/collection.js';
-import { commanderContext, commanderInput, fitsIdentity } from '../utils/commander.js';
+import { commanderContext, commanderInput, commanderNamesInput, fitsIdentity } from '../utils/commander.js';
 import { cardOracleText } from '../utils/card-faces.js';
 import { synergyOutput } from '../types/tool-outputs.js';
 import { synergyProfile, supportFor } from '../utils/card-synergy.js';
@@ -32,6 +32,7 @@ const MAX_PRIMARY_QUERY_CANDIDATES = 15;
 const MAX_FALLBACK_QUERY_CANDIDATES = 6;
 
 interface ValidatedSynergyParams {
+  leaders?: ScryfallCard[];
   inventory?: Inventory;
   focus_card: string;
   synergy_type?: string;
@@ -57,6 +58,7 @@ export class FindSynergisticCardsTool {
     properties: {
       ...collectionInputs,
       commander: commanderInput,
+      commander_names: commanderNamesInput,
       focus_card: {
         type: 'string',
         description: 'Card name or theme to build around'
@@ -102,7 +104,7 @@ export class FindSynergisticCardsTool {
         description: 'Restrict results to this color identity (for example "UR", "Izzet", or "blue red")'
       }
     },
-    anyOf: [{ required: ['focus_card'] }, { required: ['commander'] }]
+    anyOf: [{ required: ['focus_card'] }, { required: ['commander'] }, { required: ['commander_names'] }]
   };
 
   constructor(private readonly scryfallClient: ScryfallClient) {}
@@ -176,8 +178,9 @@ export class FindSynergisticCardsTool {
       const context = await commanderContext(this.scryfallClient, args, 'synergy');
       const params = this.validateParams(context.args);
       params.inventory = inventory;
+      params.leaders = context.leaders;
 
-      const focusCard = context.card?.name === params.focus_card ? context.card : await this.resolveFocus(params.focus_card);
+      const focusCard = context.leaders?.find(leader => leader.name === params.focus_card) ?? await this.resolveFocus(params.focus_card);
       return await this.searchCandidates(params, focusCard);
     } catch (error) {
       let text: string;
@@ -377,6 +380,7 @@ export class FindSynergisticCardsTool {
     filtered: Set<string>, selected: SynergyCard[]
   ): void {
     for (const card of cards) {
+      if (constraints.leaders?.some(leader => isSameLogicalCard(card, leader))) continue;
       if (focus && isSameLogicalCard(card, focus)) continue;
       if (card.name.toLowerCase() === focusName) continue;
       if (!this.matchesResultConstraints(card, constraints)) {
@@ -413,11 +417,13 @@ export class FindSynergisticCardsTool {
   ): {
     format?: MagicFormat;
     arenaOnly: boolean;
+    leaders?: ScryfallCard[];
     colorIdentity?: string;
   } {
     return {
       format: params.format,
       arenaOnly: params.arena_only,
+      leaders: params.leaders,
       colorIdentity: resolveColorIdentityConstraint(params, focusCard),
     };
   }

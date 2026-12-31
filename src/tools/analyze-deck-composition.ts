@@ -1,6 +1,7 @@
 import { collectionInputs, readCollection, type Inventory } from '../utils/collection.js';
 import { allocateCollection, formatCollection } from './deck-collection.js';
-import { commanderNamesInput, identifyCommanders, validateCommanderNames } from './deck-commanders.js';
+import { identifyCommanders } from './deck-commanders.js';
+import { commanderNamesInput, validateCommanderNames } from '../utils/commander.js';
 import { assessDeck, formatAssessment } from './deck-assessment.js';
 import { analyzeSources, type SourceReport, sourceSummary } from './suggest-mana-base/sources.js';
 import { estimateFromDeck } from './suggest-mana-base/commander-lands.js';
@@ -610,7 +611,11 @@ function buildDeckReport(
   const warnings = fuzzyWarnings(fetch.fuzzyResolutions);
   const sizeWarning = commanderSizeWarning(params.format, analysis.requestedCards);
   if (sizeWarning) warnings.unshift(sizeWarning);
-  if (fetch.rateLimitError) warnings.push('Rate limit exceeded. Analysis is partial.');
+  if (analysis.commanders?.confirmed === false) warnings.push(analysis.commanders.guidance);
+  if (fetch.rateLimitError) {
+    const retry = fetch.rateLimitError.retryAfter ? ` Retry after ${fetch.rateLimitError.retryAfter}s.` : '';
+    warnings.push('Rate limit exceeded. Analysis is partial.' + retry);
+  }
   warnings.push(...diagnostics.map(d => 'Line ' + d.line + ': ' + d.message));
   return {
     assessment: analysis.assessment,

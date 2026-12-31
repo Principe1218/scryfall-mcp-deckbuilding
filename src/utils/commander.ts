@@ -1,7 +1,29 @@
 import type { ScryfallClient } from '../services/scryfall-client.js';
 import type { ScryfallCard } from '../types/scryfall-api.js';
-import { ValidationError } from '../types/mcp-types.js';
+import { ScryfallAPIError, ValidationError } from '../types/mcp-types.js';
 import { validateCardIdentifier } from './validators.js';
+import { combinedIdentity, commanderIssue, orderedColors } from './commander-rules.js';
+
+export const commanderNamesInput = {
+  type: 'array', minItems: 1, maxItems: 2, items: { type: 'string', minLength: 1, maxLength: 200 },
+  description: 'Exact names of all active commanders, including partners. Resolves exact leaders and combines their colors. Defaults format to Commander.',
+};
+
+export function validateCommanderNames(value: unknown): string[] | undefined {
+  if (value === undefined) return;
+  if (!Array.isArray(value) || value.length < 1 || value.length > 2) {
+    throw new ValidationError('Provide one or two commander names.');
+  }
+  const names = value.map((name: unknown) => {
+    if (typeof name !== 'string') throw new ValidationError('Commander names must be strings.');
+    validateCardIdentifier(name);
+    return name.trim();
+  });
+  if (names.length === 2 && names[0].toLowerCase() === names[1].toLowerCase()) {
+    throw new ValidationError('Commanders must be distinct cards.');
+  }
+  return names;
+}
 
 export const commanderInput = {
   type: 'string', maxLength: 200, description: 'Exact commander name or printing. Supplies deck identity and defaults format to Commander.',
@@ -51,13 +73,13 @@ export function normalizeColorIdentity(value: string | undefined): string | unde
   }
 
   return colors.size > 0
-    ? [...colors].sort((a, b) => 'wubrg'.indexOf(a) - 'wubrg'.indexOf(b)).join('')
+    ? orderedColors([...colors].join(''))
     : undefined;
 }
 
 export function identityOf(card: ScryfallCard) {
   if (!Array.isArray(card.color_identity)) throw new ValidationError('Card identity unavailable. Specify color_identity.');
-  return card.color_identity.join('').toLowerCase() || 'c';
+  return combinedIdentity([card]);
 }
 
 export function fitsIdentity(card: ScryfallCard, identity?: string) {
@@ -74,23 +96,54 @@ function deckIdentity(allowed: string, requested: unknown, name: string) {
   return identity;
 }
 
-export async function commanderContext(client: ScryfallClient | undefined, args: unknown, mode: 'search' | 'mana' | 'synergy' = 'search') {
-  if (!args || typeof args !== 'object' || !('commander' in args) || args.commander === undefined) return { args };
-  if (typeof args.commander !== 'string') throw new ValidationError('Commander must be a card name.');
-  const identifier = args.commander.trim();
+function commanderIdentifiers(input: Record<string, unknown>) {
+  const names = validateCommanderNames(input.commander_names);
+  if (input.commander === undefined) return names;
+  if (names) throw new ValidationError('Supply either commander or commander_names, not both.');
+  if (typeof input.commander !== 'string') throw new ValidationError('Commander must be a card name.');
+  const identifier = input.commander.trim();
   validateCardIdentifier(identifier);
-  if (!client) throw new ValidationError('Commander lookup requires a Scryfall client.');
+  return [identifier];
+}
+
+async function resolveCommanders(client: ScryfallClient, identifiers: string[], format: string) {
+  const leaders: ScryfallCard[] = [];
+  for (const identifier of identifiers) {
+    try {
+      leaders.push(await client.getCard({ identifier, match: 'exact' }));
+    } catch (error) {
+      if (error instanceof ScryfallAPIError && error.status === 404) {
+        throw new ValidationError('Commander not found. Check the exact name or printing of ' + identifier + '.');
+      }
+      throw error;
+    }
+  }
+  if (format === 'commander') {
+    const issue = commanderIssue(leaders);
+    if (issue) throw new ValidationError(issue);
+  }
+  return leaders;
+}
+
+export async function commanderContext(client: ScryfallClient | undefined, args: unknown, mode: 'search' | 'mana' | 'synergy' = 'search') {
+  if (!args || typeof args !== 'object') return { args };
   const input = args as Record<string, unknown>;
+  const identifiers = commanderIdentifiers(input);
+  if (!identifiers) return { args };
+  if (!client) throw new ValidationError('Commander lookup requires a Scryfall client.');
   const format = input.format === undefined ? 'commander' : input.format;
   if (typeof format !== 'string' || !['commander', 'brawl', 'standardbrawl'].includes(format.trim().toLowerCase())) {
     throw new ValidationError('Use commander only with Commander or Brawl formats.');
   }
-  const card = await client.getCard({ identifier, match: 'exact' });
-  const allowed = identityOf(card);
+  const normalized = format.trim().toLowerCase();
+  if (input.commander_names && normalized !== 'commander') throw new ValidationError('Commander names require Commander format.');
+  const leaders = await resolveCommanders(client, identifiers, normalized);
+  const [card] = leaders;
+  const allowed = leaders.length > 1 ? combinedIdentity(leaders) : identityOf(card);
   const requested = mode === 'mana' ? input.color_requirements : input.color_identity;
-  const identity = deckIdentity(allowed, requested, card.name);
+  const identity = deckIdentity(allowed, requested, leaders.map(leader => leader.name).join(' + '));
   const resolved = { ...input, format };
-  if (mode === 'mana') return { card, args: { ...resolved, color_requirements: identity.toUpperCase() } };
+  if (mode === 'mana') return { card, leaders, args: { ...resolved, color_requirements: identity.toUpperCase() } };
   const focus = mode === 'synergy' && input.focus_card === undefined ? { focus_card: card.name } : {};
-  return { card, args: { ...resolved, ...focus, color_identity: identity } };
+  return { card, leaders, args: { ...resolved, ...focus, color_identity: identity } };
 }

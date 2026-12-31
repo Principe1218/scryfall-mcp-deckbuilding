@@ -3,6 +3,7 @@ import { AnalyzeDeckCompositionTool } from '../src/tools/analyze-deck-compositio
 import { ScryfallAPIError } from '../src/types/mcp-types.js';
 
 const cards: Record<string, [string, string, number]> = {
+  Chief: ['Legendary Creature', '', 3],
   Island: ['Basic Land — Island', '', 0],
   Personal: ['Sorcery', 'Return all lands you control to their owners’ hands.', 3],
   Reset: ['Sorcery', 'Exile all permanents.', 9],
@@ -25,7 +26,7 @@ async function analyze(deck_list: string, format = 'commander', strategy = 'unkn
     if (name === 'Missing') throw new ScryfallAPIError('Not found', 404);
     const [type_line, oracle_text, cmc] = cards[name] ?? ['Enchantment', '', 3];
     const mana_cost = name === 'Study' ? '{1}{U}' : undefined;
-    return { id: name, name, mana_cost, type_line, oracle_text, cmc, prices: {}, color_identity: [], rarity: 'common' };
+    return { id: name, name, legalities: { commander: 'legal' }, mana_cost, type_line, oracle_text, cmc, prices: {}, color_identity: [], rarity: 'common' };
   };
   const result = await new AnalyzeDeckCompositionTool({ getCard } as never).execute({ deck_list, format, strategy });
   expect(result.isError).toBeUndefined();
