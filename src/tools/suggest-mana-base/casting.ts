@@ -53,9 +53,9 @@ export const LAST_TURN = 7;
 
 // Reproducible sampling for estimates only. Park–Miller's minimal standard
 // drives a partial Fisher–Yates shuffle of the library for each trial.
-function sampleDraws(size: number, lands: ManaLand[], draws: number) {
+function sampleDraws<T>(size: number, lands: T[], draws: number) {
   let state = 1;
-  const library = Array.from({ length: size }, (_, index) => lands[index]);
+  const library = Array.from({ length: size }, (_, index): T | undefined => lands[index]);
   return Array.from({ length: SAMPLE_COUNT }, () => {
     for (let i = 0; i < draws; i++) {
       state = state * 16807 % 2147483647;
@@ -88,5 +88,29 @@ function canPay(hand: (ManaLand | undefined)[], turn: number, groups: ReturnType
   return groups.every(({ colors, count }) => {
     const matches = available.filter(land => supplies(land, colors));
     return matches.length >= count && (count < turn || matches.some(land => !land.tapped));
+  });
+}
+
+// A conservative second scenario. Only one rock cast on turn two is available,
+// so the same draw cannot pay for both the rock and the spell on that turn.
+export function castingWithRock(size: number, lands: ManaLand[], rocks: ManaLand[], costs: SpellCost[]) {
+  if (!rocks.length || !costs.length) return [];
+  const sources = [...lands.map(land => ({ land })), ...rocks.map(rock => ({ rock }))];
+  const draws = sampleDraws(size, sources, 7 + LAST_TURN);
+  const hands = draws.map(draw => {
+    const hand = draw.map(item => item && 'land' in item ? item.land : undefined);
+    const early = hand.slice(0, 9).filter(land => land && !land.tapped);
+    const options = early.length < 2 ? [] : draw.slice(0, 9).flatMap(item => item && 'rock' in item ? [item.rock] : []);
+    return { hand, options };
+  });
+  return costs.map(({ cost, turn, pips }) => {
+    const groups = requirements(pips);
+    const hits = hands.filter(({ hand, options }) => {
+      if (canPay(hand, turn, groups)) return true;
+      if (turn < 3 || !options.length) return false;
+      const untapped = hand.slice(0, 7 + turn).filter((land): land is ManaLand => !!land && !land.tapped);
+      return options.some(rock => canPay([...untapped, rock], turn, groups));
+    }).length;
+    return { cost, turn, probability: Number((hits / SAMPLE_COUNT).toFixed(3)) };
   });
 }

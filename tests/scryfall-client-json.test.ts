@@ -162,6 +162,15 @@ describe("ScryfallClient JSON parsing", () => {
     }
   });
 
+  it("rejects a malformed card without caching it and recovers on the next request", async () => {
+    const client = createClient();
+    fetchMock.mockResolvedValueOnce(Response.json({ object: "list", data: [] }))
+      .mockResolvedValueOnce(Response.json(createCard()));
+    await expect(client.getCard({ identifier: "Lightning Bolt" })).rejects.toMatchObject({ status: 502 });
+    await expect(client.getCard({ identifier: "Lightning Bolt" })).resolves.toHaveProperty("name");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("requests endpoint-specific Scryfall pacing from the shared rate limiter", async () => {
     const payload: ScryfallSearchResponse = {
       object: "list",
@@ -186,6 +195,7 @@ describe("ScryfallClient JSON parsing", () => {
     const client = createClient();
 
     await client.searchCards({ query: "type:creature", limit: 1 });
+    fetchMock.mockImplementation(() => Promise.resolve(Response.json(createCard())));
     await client.getCard({ identifier: "Lightning Bolt" });
     await client.getRandomCard();
 

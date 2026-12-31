@@ -52,13 +52,15 @@ export async function filterAdditions(client: ScryfallClient, options: Options) 
   const acceptedRows: ManaEntry[] = [];
   const evaluations = options.candidates.map(name => {
     const card = candidates.get(name);
-    if (!card || card.legalities?.commander !== 'legal' || !Array.isArray(card.color_identity)) {
-      return { name, accepted: false, reasons: ['Unresolved, missing identity or illegal in Commander.'] };
-    }
+    const reject = (reason: string) => ({ name, accepted: false, reasons: [reason] });
+    if (!card) return reject('Unresolved card. Check spelling.');
+    if (!card.legalities?.commander) return reject('Missing Commander legality.');
+    if (card.legalities.commander !== 'legal') return reject('Commander status: ' + card.legalities.commander);
+    if (!Array.isArray(card.color_identity)) return reject('Missing color identity.');
     const same = entries.filter(row => isSameLogicalCard(card, row.card));
-    if (offColor(card, identity) || same.some(row => row.commander) || count(same) >= copyLimit(card, 'commander')) {
-      return { name, accepted: false, reasons: ['Outside identity, protected leader or copy limit reached.'] };
-    }
+    if (offColor(card, identity)) return reject('Outside ' + identity.toUpperCase() + ' color identity.');
+    if (same.some(row => row.commander)) return reject('Protected commander.');
+    if (count(same) >= copyLimit(card, 'commander')) return reject('Duplicate exceeds copy limit.');
     const after = bracket([...base, { card, quantity: 1 }], options);
     const projected = after.classification.bracket;
     const accepted = projected <= options.target_bracket;
@@ -78,7 +80,18 @@ export async function filterAdditions(client: ScryfallClient, options: Options) 
     guidance: 'Each candidate is evaluated independently. Recheck combined changes. Estimate uses local pairs and pace, not a complete combo or legality check.' };
 }
 
-const floors = new Map([['card draw', 8], ['land ramp', 4], ['mana production', 4], ['targeted removal', 6], ['board wipe', 2], ['protection', 2]]);
+const floors = new Map([['card draw', 10], ['ramp', 10], ['targeted removal', 8], ['board wipe', 2],
+  ['protection', 3], ['team protection', 2], ['interaction', 10], ['repeatable engine', 2]]);
+
+function coverageRoles(row: ManaEntry): string[] {
+  const roles: string[] = functionalRoles(row.card);
+  if (roles.includes('protection') && row.card.type_line?.includes('Instant')) roles.push('instant protection');
+  if (roles.includes('land ramp') || roles.includes('mana production')) roles.push('ramp');
+  if (roles.some(role => ['bounce', 'forced sacrifice', 'counterspell', 'board wipe', 'targeted removal', 'graveyard hate'].includes(role))) {
+    roles.push('interaction');
+  }
+  return roles;
+}
 
 function protectedNames(rows: ManaEntry[], keep: string[]) {
   const pieces = new Set(knownPairs(rows).flatMap(pair => pair.cards));
@@ -97,17 +110,32 @@ const focus: Record<string, string[]> = {
   tribal: ['token creation', 'haste'], aggro: ['haste', 'direct damage'],
 };
 
-function cutScore(row: ManaEntry, strategy: string, synergy: number, redundant: string[]) {
+type Links = ReturnType<typeof identifyKeyCards>['synergy']['cards'][number];
+
+function cutScore(row: ManaEntry, strategy: string, links: Links, totals: Map<string, number>, leaders: Set<string>) {
   const mana = cardManaValue(row.card);
-  const reasons = [synergy + ' synergy points', 'mana value ' + mana];
+  const roles = coverageRoles(row);
+  const deficits = roles.filter(role => (totals.get(role) ?? 0) <= (floors.get(role) ?? 1));
+  const lost = row.quantity === 1 ? links.relationships : [];
+  const synergy = lost.reduce((sum, link) => sum + link.contribution, 0);
+  const reasons = [synergy + ' weighted links lost', 'mana value ' + mana];
   const threshold = strategy === 'aggro' ? 3 : 5;
   if (mana >= threshold) reasons.push('High on the mana curve');
-  let score = Math.max(0, mana - threshold + 1) - synergy;
-  if (redundant.length) {
-    score += 2;
-    reasons.push('Redundant roles: ' + redundant.join(', '));
+  let score = Math.max(0, mana - threshold + 1) - Math.min(8, synergy);
+  if (lost.some(link => leaders.has(link.card))) {
+    score -= 5;
+    reasons.push('Loses a commander interaction');
   }
-  if (functionalRoles(row.card).some(role => focus[strategy]?.includes(role))) {
+  if (deficits.length) {
+    score -= 6 * deficits.length;
+    reasons.push('Replace scarce effects: ' + deficits.join(', '));
+  }
+  if (roles.includes('mana fixing')) {
+    score -= 4;
+    reasons.push('Reduces color fixing');
+  }
+  if (!deficits.length) reasons.push('No additional modeled role shortfall');
+  if (roles.some(role => focus[strategy]?.includes(role))) {
     score -= 4;
     reasons.push('Supports ' + strategy);
   }
@@ -115,7 +143,8 @@ function cutScore(row: ManaEntry, strategy: string, synergy: number, redundant: 
     score -= 3;
     reasons.push('Early play in aggro');
   }
-  return { name: row.card.name, score, reasons };
+  const impact = roles.map(role => ({ role, remaining: (totals.get(role) ?? 0) - 1 }));
+  return { name: row.card.name, score, reasons, impact, links_lost: lost.length, mana_value_removed: mana };
 }
 
 interface Cuts extends CommanderList { keep?: string[]; limit?: number; strategy?: string }
@@ -125,32 +154,36 @@ export async function suggestCuts(client: ScryfallClient, input: Cuts) {
   const size = count(rows);
   if (size < 100) throw new ValidationError('Provide a complete or oversized Commander list before requesting cuts.');
   const strategy = input.strategy ?? 'unknown';
-  const { keyCards, synergy } = identifyKeyCards(rows, strategy);
+  const { keyCards } = identifyKeyCards(rows, strategy);
   const protectedCards = protectedNames(rows, input.keep ?? []);
   for (const key of keyCards) protectedCards.add(key.name);
-  const totals = new Map<string, number>();
-  for (const row of rows) {
-    for (const role of functionalRoles(row.card)) totals.set(role, (totals.get(role) ?? 0) + row.quantity);
+  const remaining = rows.map(row => ({ ...row }));
+  const leaders = new Set(rows.filter(row => row.commander).map(row => row.card.name));
+  const cuts: ReturnType<typeof cutScore>[] = [];
+  const limit = input.limit ?? Math.max(1, Math.min(10, size - 100));
+  while (cuts.length < limit) {
+    const candidates = remaining.filter(row => !protectedCards.has(row.card.name) && !cuts.some(cut => cut.name === row.card.name));
+    if (!candidates.length) break;
+    const next = bestCut(remaining, candidates, strategy, leaders);
+    cuts.push(next);
+    const index = remaining.findIndex(row => row.card.name === next.name);
+    if (--remaining[index].quantity === 0) remaining.splice(index, 1);
   }
-  const ranked = rows.filter(row => !protectedCards.has(row.card.name)).map(row => {
-    const links = synergy.cards.find(card => card.name === row.card.name);
-    const redundant = functionalRoles(row.card).filter(role => (totals.get(role) ?? 0) > (floors.get(role) ?? 1));
-    return cutScore(row, strategy, links?.score ?? 0, redundant);
-  }).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
-  return { cuts: pickCuts(rows, ranked, totals, input.limit ?? Math.max(1, Math.min(10, size - 100))),
-    protected_cards: [...protectedCards], excess: size - 100,
-    guidance: 'Heuristic one-copy candidates. Replace cuts at 100 cards. Use keep for essential cards and additional combo pieces.' };
+  return { cuts, protected_cards: [...protectedCards], excess: size - 100,
+    guidance: 'Sequential one-copy estimates. Replace cuts at 100 cards. Use keep for essential cards and additional combo pieces.' };
 }
 
-function pickCuts(rows: ManaEntry[], ranked: ReturnType<typeof cutScore>[], totals: Map<string, number>, limit: number) {
-  const cuts: ReturnType<typeof cutScore>[] = [];
-  for (const candidate of ranked) {
-    if (cuts.length >= limit) break;
-    if (cuts.some(row => row.name === candidate.name)) continue;
-    const roles = functionalRoles(selected(rows, candidate.name)[0].card);
-    if (roles.some(role => (totals.get(role) ?? 0) <= (floors.get(role) ?? 1))) continue;
-    cuts.push(candidate);
-    for (const role of roles) totals.set(role, (totals.get(role) ?? 0) - 1);
+function bestCut(rows: ManaEntry[], candidates: ManaEntry[], strategy: string, leaders: Set<string>) {
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    for (const role of coverageRoles(row)) totals.set(role, (totals.get(role) ?? 0) + row.quantity);
   }
-  return cuts;
+  const { synergy } = identifyKeyCards(rows, strategy);
+  const ranked = candidates.map(row => {
+    const links = synergy.cards.find(card => card.name === row.card.name);
+    if (!links) throw new ValidationError('Resolve duplicate card aliases before ranking cuts.');
+    return cutScore(row, strategy, links, totals, leaders);
+  });
+  ranked.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  return ranked[0];
 }

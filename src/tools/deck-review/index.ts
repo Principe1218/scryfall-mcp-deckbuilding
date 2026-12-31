@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ToolContract } from '../../types/mcp-registry.js';
-import { RateLimitError, ValidationError } from '../../types/mcp-types.js';
+import { ValidationError } from '../../types/mcp-types.js';
 import type { ScryfallClient } from '../../services/scryfall-client.js';
 import { currentRequestSignal } from '../../services/request-context.js';
 import { findCombos } from '../../services/spellbook.js';
@@ -11,7 +11,7 @@ import { formats, validateDeck } from './legality.js';
 import { filterAdditions, suggestCuts } from './recommendations.js';
 import { compareDecks } from './compare.js';
 
-const list = z.string().trim().min(1).max(MAX_DECK_LIST_BYTES).describe('One card per line. Use Commander then Deck headers for leaders and mainboard.');
+const list = z.string().min(1).max(MAX_DECK_LIST_BYTES).regex(/\S/).describe('One card per line. Use //COMMANDER after a card or use Commander then Deck headers.');
 const name = z.string().trim().min(1).max(200);
 const commander = { deck_list: list, commander_names: z.array(name).min(1).max(2).optional().describe('Exact active commander names if unmarked.') };
 const format = z.enum(formats);
@@ -46,8 +46,7 @@ function reviewTool<I extends z.ZodObject, O extends z.ZodObject>(
         return { structuredContent, content: [{ type: 'text', text: render(structuredContent) }] };
       } catch (error) {
         currentRequestSignal()?.throwIfAborted();
-        const message = error instanceof ValidationError || error instanceof RateLimitError
-          ? suggestionErrorMessage(error) : 'Deck review failed. Check the input or retry later.';
+        const message = suggestionErrorMessage(error);
         return { isError: true, content: [{ type: 'text', text: message }] };
       }
     },
@@ -96,10 +95,11 @@ export function deckReviewTools(client: ScryfallClient) {
         report.combined && 'Together: bracket ' + report.combined.projected + (report.combined.exceeds_target ? ' exceeds target' : ''),
         report.guidance,
       ].filter(Boolean).join('\n')),
-    reviewTool('suggest_deck_cuts', 'Rank one-copy cuts for complete or oversized Commander decks. Put essential cards and known combo pieces in keep.',
+    reviewTool('suggest_deck_cuts', 'Rank sequential one-copy cuts with remaining role counts and lost links for complete or oversized Commander decks. Put essential cards and known combo pieces in keep.',
       z.strictObject({ ...commander, keep: z.array(name).max(150).optional(), limit: z.int().min(1).max(25).optional(),
         strategy: z.enum(['aggro','midrange','control','combo','ramp','tribal','unknown']).optional() }),
-      z.object({ cuts: z.array(z.object({ name: text, score: number, reasons: strings })), protected_cards: strings, excess: number, guidance: text }),
+      z.object({ cuts: z.array(z.object({ name: text, score: number, reasons: strings, links_lost: number, mana_value_removed: number,
+        impact: z.array(z.object({ role: text, remaining: number })) })), protected_cards: strings, excess: number, guidance: text }),
       args => suggestCuts(client, args),
       report => [
         report.excess + ' cards over 100 · ' + report.cuts.length + ' suggested cuts', report.guidance,

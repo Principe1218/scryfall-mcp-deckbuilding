@@ -21,3 +21,14 @@ See `package.json` for supported versions and scripts. Run commands from the rep
 - Follow `CONTRIBUTING.md` for performance characterization tests, bundled rules updates and PR expectations.
   Update `README.md` for setup, usage or capability changes. Consult `NORTHFLANK.md` for deployment.
   Contributors can work entirely from the shared repository guidance without access to private notes.
+
+## Deck regression tests
+
+Run `npm test -- tests/kilo.test.ts tests/deck-import-regression.test.ts tests/mechanical-traits.test.ts tests/structured-results.test.ts`.
+The original export and reduced Scryfall metadata are under `tests/fixtures/decks/`. The metadata was checked on 2026-12-31
+against public Scryfall card records by set and collector number. Preserve the input bytes and ordering. The helper uses
+synthetic USD quotes and one missing quote. CI needs no live card, pricing or combo service.
+
+Import starts in `src/tools/deck-list.ts`. Profile and rule matching live in `src/utils/card-synergy.ts` and
+`src/utils/mechanical-traits.ts`. Keep support direction, distinct identities, role counts, scoring and optional response
+projections covered independently. Check new mechanics against Oracle text and the bundled rules before extending tests.

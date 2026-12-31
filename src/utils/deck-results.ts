@@ -1,4 +1,4 @@
-import { RateLimitError, ValidationError } from '../types/mcp-types.js';
+import { ScryfallAPIError, RateLimitError, ValidationError } from '../types/mcp-types.js';
 import type { ScryfallCard } from '../types/scryfall-api.js';
 import { priceObservation } from '../services/card-lookup.js';
 import { cardManaCost, cardManaValue, cardOracleText, cardTypeLine } from './card-faces.js';
@@ -24,5 +24,12 @@ export function suggestionErrorMessage(error: unknown) {
     return 'Rate limit exceeded.' + retry;
   }
   if (error instanceof ValidationError) return 'Validation error: ' + error.message;
-  return 'Unexpected error: ' + (error instanceof Error ? error.message : 'Unknown error occurred');
+  if (error instanceof ScryfallAPIError) {
+    if (error.apiCode === 'timeout') return 'Scryfall request timed out. Retry later.';
+    if ([401, 403].includes(error.status)) return 'Upstream access denied. Check service authorization.';
+    if (error.status === 429) return 'Rate limit exceeded. Retry later.';
+    if (error.status === 404) return 'Card not found. Check name or exact printing.';
+    return 'Scryfall unavailable or invalid response. Retry later.';
+  }
+  return 'Internal processing failure. Retry or report the request ID.';
 }

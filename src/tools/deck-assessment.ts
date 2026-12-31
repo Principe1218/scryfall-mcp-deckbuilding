@@ -86,8 +86,13 @@ function synergyGrade(deck: DeckCompositionAnalysis, nonlands: Set<string>, pair
   const members = new Set(pairs.flatMap(pair => pair.cards));
   const spells = deck.synergy.cards.filter(row => nonlands.has(row.name));
   const linked = spells.filter(row => row.score || members.has(row.name.split(' // ')[0])).length;
-  const reason = linked + '/' + spells.length + ' distinct nonlands with a mechanical or documented combo partner.';
-  return { score: coverage(linked, spells.length), reason };
+  const points = spells.reduce((sum, row) => {
+    const best = members.has(row.name.split(' // ')[0]) ? 1 : Math.max(0, ...row.relationships.map(link => link.contribution));
+    return sum + best;
+  }, 0);
+  const reason = linked + '/' + spells.length + ' distinct nonlands linked. Best evidence per card totals ' + points
+    + ' points. Direct or documented pair 1, conditional 0.5, broad support 0.25. Undetected interactions may exist.';
+  return { score: coverage(points, spells.length), reason };
 }
 
 function grades(deck: DeckCompositionAnalysis, signals: ReturnType<typeof deckSignals>,
@@ -118,14 +123,50 @@ function completeness(deck: DeckCompositionAnalysis, entries: ManaEntry[], conte
   return '';
 }
 
+const themes: [string, RegExp][] = [
+  ['proliferation', /^proliferat/], ['counters', /counter|board scaling/],
+  ['tap and untap', /tap outlet|untap support/], ['tokens', /token creation/],
+  ['alternative win', /alternative win/], ['finishers', /^finisher$/],
+  ['recursion', /recursion/], ['sacrifice', /sacrifice outlet/],
+];
+
+function dimensions(deck: DeckCompositionAnalysis, signals: ReturnType<typeof deckSignals>) {
+  const cards = deck.synergy.cards;
+  const leaders = new Set(deck.commanders?.names);
+  const evidence = themes.map(([strategy, pattern]) => ({
+    strategy, matches: cards.filter(row => row.roles.some(role => pattern.test(role))),
+  }));
+  evidence.push({ strategy: 'artifact synergy', matches: cards.filter(row =>
+    row.relationships.some(link => link.receives.some(label => label.includes('artifact')))) });
+  const strategies = evidence.filter(row => row.matches.length).map(({ strategy, matches }) => {
+    const commander = matches.some(row => leaders.has(row.name));
+    const linked = matches.filter(row => row.score).length;
+    const confidence = linked >= 3 || (commander && linked > 0) ? 'high' : 'limited';
+    return { strategy, distinct: matches.length, commander, linked, confidence, examples: matches.slice(0, 3).map(row => row.name) };
+  });
+  const leaderLinks = cards.filter(row => leaders.has(row.name)).flatMap(row => row.synergizes_with);
+  return {
+    strategies, commander_links: new Set(leaderLinks).size,
+    recognized_nonlands: cards.filter(row => signals.nonlands.has(row.name) && (row.roles.length || row.score)).length,
+    distinct_nonlands: signals.nonlands.size,
+    creature_concentration: signals.tribe ? { subtype: signals.tribe[0], copies: signals.tribe[1], creatures: signals.creatures } : undefined,
+  };
+}
+
 export function assessDeck(entries: ManaEntry[], deck: DeckCompositionAnalysis, context: Context) {
   const pairs = knownPairs(entries);
   const incomplete = completeness(deck, entries, context);
   const signals = deckSignals(entries);
+  const evidence = dimensions(deck, signals);
   let archetype = context.strategy;
   let basis = 'Strategy supplied by caller.';
   if (archetype === 'unknown') {
     [archetype, basis] = inferStrategy(deck, signals, pairs.length > 0);
+    const focus = evidence.strategies.find(row => row.commander && row.linked >= 3);
+    if (focus && archetype !== 'combo') {
+      archetype = focus.strategy;
+      basis = 'Commander mechanic supported by ' + focus.linked + ' linked cards with this role.';
+    }
     if (incomplete) basis = 'Provisional inference from resolved cards. ' + basis;
   }
   const skipped = { score: null, reason: incomplete };
@@ -134,7 +175,7 @@ export function assessDeck(entries: ManaEntry[], deck: DeckCompositionAnalysis, 
     : grades(deck, signals, archetype, pairs, context.format);
   const method = 'Heuristic role coverage. Strength is the rounded mean of four scores out of 100. No win rate or legality is implied.';
   const commander_bracket = context.format === 'commander' ? commanderBracket(entries, pairs, !!incomplete, context.setup_turns, context.theme_first) : undefined;
-  return { assessment: { archetype, basis, method, ...scores }, commander_bracket };
+  return { assessment: { archetype, basis, method, ...evidence, ...scores }, commander_bracket };
 }
 
 export function formatAssessment({ assessment: a, commander_bracket }: ReturnType<typeof assessDeck>) {

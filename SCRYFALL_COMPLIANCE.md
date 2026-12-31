@@ -16,7 +16,7 @@ The default `User-Agent` is `ScryfallMCPServer/<APP_VERSION>`, derived from `src
 
 - Enforces at least 100 ms between general API request starts, including when `RATE_LIMIT_MS` is configured below 100.
 - Enforces a 500 ms minimum interval for Scryfall's documented 2/sec endpoints: `/cards/search`, `/cards/named`, `/cards/random`, and `/cards/collection`.
-- Sends up to 75 uncached names per [collection request](https://scryfall.com/docs/api/cards/collection) as a JSON POST through the shared client. Returned names and face names identify matches. Only explicit misses can trigger a fuzzy fallback.
+- Sends up to 75 uncached identifiers per [collection request](https://scryfall.com/docs/api/cards/collection) as a JSON POST through the shared client. Name groups match names and faces. Printing groups larger than four use set and collector number strings and require both to match. Explicit printing misses stay unresolved. Only confirmed name misses can trigger fuzzy fallback.
 - `get_card` requests [rulings](https://scryfall.com/docs/api/rulings) only with `include_rulings: true`. It uses the general queue for at most one page per lookup. A 429 releases queued optional rulings requests with retry guidance. Required requests retain the shared cooldown.
 - After a `429`, the shared limiter waits at least 30 seconds across API endpoints. A longer `Retry-After` extends this window. Missing, invalid, or shorter values retain the 30-second minimum.
 - Tracks repeated failures and uses a circuit-breaker path to avoid hammering an unhealthy upstream.

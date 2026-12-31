@@ -149,6 +149,15 @@ describe('structured tool results through the MCP SDK', () => {
     expect(text).not.toContain('alternative costs');
   });
 
+  it.each(['summary', 'standard', 'full'])('serializes the %s deck contract through the SDK', async detail_level => {
+    const result = await client.callTool({ name: 'analyze_deck_composition', arguments: {
+      deck_list: '2 Lightning Bolt', detail_level,
+    } });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({ total_cards: 2, detail_level });
+    expect(Object.hasOwn(result.structuredContent!, 'cards')).toBe(detail_level !== 'summary');
+  });
+
   it('keeps partial totals, missing prices and retry guidance consistent with text', async () => {
     await client.listTools();
     getCard.mockResolvedValueOnce(bolt).mockResolvedValueOnce({ ...bolt, name: 'Unknown price', prices: {} } as typeof bolt)

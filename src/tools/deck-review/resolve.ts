@@ -33,11 +33,13 @@ export async function exactCards(client: ScryfallClient, entries: DeckCardEntry[
   return result.cards;
 }
 
-export function resolveRows(rows: DeckCardEntry[], cards: Map<string, ScryfallCard>, unknown: string[]): ManaEntry[] {
+export function resolveRows(rows: DeckCardEntry[], cards: Map<string, ScryfallCard>, unknown: string[], lines?: Map<string, number[]>): ManaEntry[] {
   return rows.flatMap(row => {
     const card = cards.get(row.printing ?? row.name);
     if (!card || (row.printing && !matchesPrintingName(card, row.name))) {
-      unknown.push('Check exact card or printing for ' + row.name);
+      const numbers = lines?.get(row.printing ?? row.name);
+      const prefix = numbers ? 'Line ' + numbers.join(', ') + ': ' : '';
+      unknown.push(prefix + 'Check exact card or printing for ' + row.name);
       return [];
     }
     return [{ card, quantity: row.quantity, commander: row.commander }];
@@ -47,11 +49,11 @@ export function resolveRows(rows: DeckCardEntry[], cards: Map<string, ScryfallCa
 export interface CommanderList { deck_list: string; commander_names?: string[] }
 
 export async function commanderDeck(client: ScryfallClient, input: CommanderList) {
-  const { entries, diagnostics } = parseReviewList(input.deck_list);
+  const { entries, diagnostics, lines } = parseReviewList(input.deck_list);
   const cards = await exactCards(client, entries);
   const unknown = diagnostics.map(row => row.message);
   const leaders = identifyCommanders(entries, cards, new Set(), input.commander_names);
-  const rows = resolveRows(entries, cards, unknown);
+  const rows = resolveRows(entries, cards, unknown, lines);
   if (unknown.length) throw new ValidationError(unknown.join(' '));
   if (!leaders.confirmed) throw new ValidationError(leaders.guidance);
   return rows;

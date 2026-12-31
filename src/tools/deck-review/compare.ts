@@ -6,11 +6,11 @@ import type { Format } from './legality.js';
 async function analyze(tool: AnalyzeDeckCompositionTool, deck_list: string, format: Format) {
   const result = await tool.execute({ deck_list, format });
   const report = result.structuredContent;
-  if (!report) throw new ValidationError('Deck analysis failed. Check card names, quantities and service availability.');
+  if (!report?.cards) throw new ValidationError('Deck analysis failed. Check card names, quantities and service availability.');
   if (report.unresolved.length || report.diagnostics.length || report.warnings.some(w => w.startsWith('Fuzzy match:'))) {
     throw new ValidationError('Resolve missing cards, uncertain names and import diagnostics before comparing decks.');
   }
-  return report;
+  return { ...report, cards: report.cards };
 }
 
 type Report = Awaited<ReturnType<typeof analyze>>;

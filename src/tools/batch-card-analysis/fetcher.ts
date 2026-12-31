@@ -1,5 +1,6 @@
+import { matchesPrintingName } from '../deck-list.js';
 import { ScryfallClient } from '../../services/scryfall-client.js';
-import { resolveCardName, type CardCacheType } from '../../services/card-lookup.js';
+import { isCardName, resolveCardName, type CardCacheType } from '../../services/card-lookup.js';
 import { RateLimitError, ScryfallAPIError, ValidationError } from '../../types/mcp-types.js';
 import { ScryfallCard } from '../../types/scryfall-api.js';
 import { currentRequestSignal, withRequestSignal } from '../../services/request-context.js';
@@ -40,6 +41,33 @@ export function uniqueInOrder(values: string[]): string[] {
   return Array.from(new Set(values));
 }
 
+async function resolveFaces(client: ScryfallClient, name: string, cache: CardCacheType, missed: boolean) {
+  const front = name.split(' // ')[0];
+  for (const identifier of missed ? [front] : [name, front]) {
+    try {
+      const card = await client.getCard({ identifier, match: 'exact' }, cache);
+      if (card && matchesPrintingName(card, name)) return card;
+    } catch (error) {
+      if (!(error instanceof ScryfallAPIError && error.status === 404)) throw error;
+    }
+  }
+  throw new ScryfallAPIError('Check both card faces.', 404);
+}
+
+function recordCollectionPage(
+  page: ReadonlyMap<string, ScryfallCard | null>,
+  fallbackToFuzzy: boolean,
+  cards: Map<string, ScryfallCard>,
+  exactMisses: Set<string>,
+  notFound: string[]
+) {
+  for (const [name, card] of page) {
+    if (card) cards.set(name, card);
+    else if (isCardName(name) && (fallbackToFuzzy || name.includes(' // '))) exactMisses.add(name);
+    else notFound.push(name);
+  }
+}
+
 export async function fetchCardMapWithDiagnostics(
   scryfallClient: ScryfallClient,
   cardList: string[],
@@ -60,16 +88,11 @@ export async function fetchCardMapWithDiagnostics(
   const cacheType = options.cacheType ?? 'card_details';
   const exactMisses = new Set<string>();
 
-  // Beyond one worker group, request exact names in collections. IDs, set
-  // numbers and any unaccounted entries still go through individual lookups.
+  // Large name and printing groups use collections. Unaccounted keys still get individual lookups.
   if (match === 'exact' && cardList.length > DEFAULT_CONCURRENCY && scryfallClient.getCardCollections) {
     try {
       for await (const page of scryfallClient.getCardCollections(cardList, cacheType)) {
-        for (const [name, card] of page) {
-          if (card) cards.set(name, card);
-          else if (options.fallbackToFuzzy) exactMisses.add(name);
-          else notFound.push(name);
-        }
+        recordCollectionPage(page, !!options.fallbackToFuzzy, cards, exactMisses, notFound);
       }
     } catch (error) {
       caller?.throwIfAborted();
@@ -84,6 +107,7 @@ export async function fetchCardMapWithDiagnostics(
   // Release just this batch's consumers. Other callers can still need a queued lookup.
   const resolveCard = (identifier: string) => withRequestSignal(signal, async () => {
     if (match !== 'exact') return scryfallClient.getCard({ identifier });
+    if (identifier.includes(' // ')) return resolveFaces(scryfallClient, identifier, cacheType, exactMisses.has(identifier));
     const { card, fuzzy } = await resolveCardName(scryfallClient, identifier, cacheType,
       { allowFuzzy: !!options.fallbackToFuzzy, exactMiss: exactMisses.has(identifier) });
     if (fuzzy) fuzzyResolutions.push({ requestedName: identifier, resolvedName: card.name });

@@ -25,6 +25,7 @@ const gameChangers = new Set([
 ]);
 
 const pairs = [
+  ['Rings of Brighthearth', 'Basalt Monolith', '4131-4235', 'Both on battlefield, Monolith untapped and two extra mana. Copy the untap and tap between resolutions for repeatable net colorless mana.'],
   ["Thassa's Oracle", 'Demonic Consultation', '742-1295', 'Empty the library before the Oracle trigger resolves.'],
   ["Thassa's Oracle", 'Tainted Pact', '1295-3093', 'Repeated names in the library can stop the exile sequence.'],
   ['Exquisite Blood', 'Sanguine Bond', '690-3966', 'Life gain or opposing life loss can start a drain loop.'],
@@ -83,7 +84,7 @@ export function commanderBracket(entries: ManaEntry[], combos: ReturnType<typeof
   const reasons = [
     total(game_changers) + ' Game Changers including ' + fast + ' permanent fast mana. Limits for brackets 1–2, 3 and 4 are 0/0, 3/0 and 6/3 respectively.',
     'Only detected signals are considered. Confirm intent, speed and table expectations separately from legality and strength.',
-    'Combo coverage is limited to ' + pairs.length + ' known pairs. Check prerequisites, conditional turns and land effects.',
+    'Combo coverage is limited to ' + pairs.length + ' known pairs. No match cannot rule out other combos. Check prerequisites, conditional turns and land effects.',
   ];
   if (floor === 1) reasons.push('Brackets 1 and 2 share restrictions. Theme and intended play decide between them.');
   if (mass_land_denial.length) reasons.push('Mass land denial suggests bracket 5.');

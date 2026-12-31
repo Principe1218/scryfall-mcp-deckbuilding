@@ -102,14 +102,14 @@ function checkLeaders(rows: ManaEntry[], format: Format, report: Findings) {
 
 export async function validateDeck(client: ScryfallClient, input: CommanderList & { format: Format }) {
   const { format } = input;
-  const { entries, sections, diagnostics } = parseReviewList(input.deck_list);
+  const { entries, sections, diagnostics, lines } = parseReviewList(input.deck_list);
   const singleton = isSingleton(format);
   if (input.commander_names && format !== 'commander') throw new ValidationError('Use commander_names only for Commander.');
   const extra = [...sections.sideboard, ...sections.companion];
   const cards = await exactCards(client, [...entries, ...extra]);
   if (input.commander_names) identifyCommanders(entries, cards, new Set(), input.commander_names);
   const report: Findings = { violations: [], unknown: diagnostics.map(row => row.message) };
-  const active = resolveRows(entries, cards, report.unknown);
+  const active = resolveRows(entries, cards, report.unknown, lines);
   const side = resolveRows(extra, cards, report.unknown);
   const size = count(entries);
   checkStructure(format, size, sections, report);

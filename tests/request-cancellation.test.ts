@@ -27,7 +27,7 @@ describe('request cancellation', () => {
     const { client, limiter } = clientFixture();
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response('throttled', { status: 429, headers: { 'retry-after': '120' } }))
-      .mockResolvedValue(new Response(JSON.stringify({ id: 'second' })));
+      .mockResolvedValue(new Response(JSON.stringify({ id: 'second', name: 'second' })));
     vi.stubGlobal('fetch', fetchMock);
     expectLog('warn', 'Rate limit exceeded');
     const completed = vi.fn();
@@ -143,7 +143,7 @@ describe('request cancellation', () => {
     controller.abort();
     expect((await firstResult).name).toBe('AbortError');
     expect(upstreamSignal?.aborted).toBe(false);
-    complete(new Response(JSON.stringify(kind === 'card' ? { id: 'shared' } : {
+    complete(new Response(JSON.stringify(kind === 'card' ? { id: 'shared', name: 'shared' } : {
       object: 'list', data: [{ id: 'shared' }], total_cards: 1, has_more: false,
     }), { status: 200 }));
     await second;
@@ -168,7 +168,7 @@ describe('request cancellation', () => {
     expect(upstreamSignal?.aborted).toBe(true);
     await vi.waitFor(() => expect(limiter.getStatus().processing).toBe(false));
     expect(limiter.getStatus().consecutiveErrors).toBe(0);
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ id: 'fresh' }), { status: 200 }) as never);
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ id: 'fresh', name: 'fresh' }), { status: 200 }) as never);
     await expect(client.getCard({ identifier: 'alone' })).resolves.toMatchObject({ id: 'fresh' });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
@@ -194,7 +194,7 @@ describe('request cancellation', () => {
       }))
       .mockImplementationOnce((_url, options) => {
         expect(options.signal.aborted).toBe(false);
-        return Promise.resolve(new Response(JSON.stringify({ id: 'second' }), { status: 200 }));
+        return Promise.resolve(new Response(JSON.stringify({ id: 'second', name: 'second' }), { status: 200 }));
       });
     vi.stubGlobal('fetch', fetchMock);
     const first = withRequestSignal(controller.signal, () => client.getCard({ identifier: 'first' })).catch(error => error);

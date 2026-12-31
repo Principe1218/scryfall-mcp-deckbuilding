@@ -134,10 +134,12 @@ const deckCard = recordOf({
 }, ['name', 'roles', 'oracle_text', 'mana_value', 'type_line', 'color_identity']);
 const report = { warnings: strings, recommendations: strings };
 const row = recordOf({
-  name: text, quantity: integer, set: text, printing: text, line: integer, tags: strings, annotations: strings,
+  name: text, quantity: integer, set: text, printing: text, original: text, line: integer, tags: strings, annotations: strings,
 }, ['name', 'quantity', 'line', 'tags', 'annotations']);
 const rows = arrayOf(row);
 const manaSources = recordOf({
+  conditional_sources: strings, modeled_rocks: integer,
+  casting_with_rock: arrayOf(recordOf({ cost: text, turn: integer, probability: numeric })),
   library_size: integer, listed: integer, land_slots: integer, tapped_slots: integer,
   pip_counts: { type: 'object', additionalProperties: numeric }, omitted_spells: integer,
   requirements: arrayOf(recordOf({
@@ -177,14 +179,17 @@ const commanderBracket = recordOf({
 });
 const deckFields = {
   assessment: recordOf({
+    strategies: arrayOf(recordOf({ strategy: text, distinct: integer, commander: flag, linked: integer, confidence: text, examples: strings })),
+    commander_links: integer, recognized_nonlands: integer, distinct_nonlands: integer,
+    creature_concentration: recordOf({ subtype: text, copies: integer, creatures: integer }),
     archetype: text, basis: text, method: text, strength: optionalScore,
     mana: grade, consistency: grade, interaction: grade, synergy: grade,
-  }),
+  }, ['archetype', 'basis', 'method', 'strength', 'mana', 'consistency', 'interaction', 'synergy']),
   pricing: recordOf({ ...deckPricing, budget_usd: numeric, max_card_price: numeric }, Object.keys(deckPricing)),
   ...report, role_counts: counts, requested_cards: integer, total_cards: integer, mana_curve: counts,
   type_breakdown: counts, color_breakdown: counts, rarity_breakdown: counts,
   playable_land_sources: integer, average_cmc: numeric, recommendations_omitted: flag,
-  cards: arrayOf(recordOf({ ...deckCard.properties, requested_name: text, quantity: integer, commander: flag },
+  cards: arrayOf(recordOf({ ...deckCard.properties, resolution: text, confidence: text, requested_name: text, quantity: integer, commander: flag },
     [...deckCard.required, 'requested_name', 'quantity', 'commander'])),
   sections: recordOf({ commander: rows, mainboard: rows, sideboard: rows, companion: rows, maybeboard: rows }),
   diagnostics: arrayOf(recordOf({ line: integer, message: text })),
@@ -192,7 +197,11 @@ const deckFields = {
   quotes: arrayOf(recordOf({ name: text, price: numeric, quantity: integer, evidence: text, specified: flag })),
   synergy: recordOf({
     distinct: integer, linked: integer,
-    cards: arrayOf(recordOf({ name: text, score: integer, partners: strings, reasons: strings, cautions: strings })),
+    cards: arrayOf(recordOf({
+      name: text, score: integer, partners: { ...strings, deprecated: true }, synergizes_with: strings,
+      roles: strings, reasons: strings, cautions: strings, examples_truncated: flag,
+      relationships: arrayOf(recordOf({ card: text, receives: strings, enables: strings, kind: text, contribution: numeric })),
+    }, ['name', 'score', 'partners', 'synergizes_with', 'reasons', 'cautions'])),
   }),
   key_cards: arrayOf(recordOf({ name: text, reasons: strings })),
 };
@@ -206,10 +215,10 @@ export const deckOutput = recordOf({
     known_usd: { type: ['number', 'null'] }, items: arrayOf(collectionRow), purchases: arrayOf(collectionRow), notes: strings,
   }),
   commanders: recordOf({ confirmed: flag, color_identity: { type: ['string', 'null'] }, names: strings, candidates: strings, protected_cards: strings, guidance: text }),
-  ...deckFields, format: text, strategy: text, commander_bracket: commanderBracket,
+  ...deckFields, detail_level: text, format: text, strategy: text, commander_bracket: commanderBracket,
   mana_sources: manaSources,
   land_estimate: recordOf({ ...commanderEstimate.properties, dedicated_lands: integer }),
-}, Object.keys(deckFields));
+}, Object.keys(deckFields).filter(key => !['cards', 'sections', 'quotes', 'color_breakdown', 'rarity_breakdown'].includes(key)));
 
 const batchFields = {
   ...report, analysis_type: text, total_cards: integer,

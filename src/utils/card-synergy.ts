@@ -1,6 +1,7 @@
 import type { ScryfallCard } from '../types/scryfall-api.js';
-import { cardOracleText, cardTypeLine } from './card-faces.js';
-import { anyPattern, cardRoles, effectText } from './card-roles.js';
+import { mechanicalTraits } from './mechanical-traits.js';
+import { cardTypeLine } from './card-faces.js';
+import { anyPattern, cardRoles, effectText, rulesText } from './card-roles.js';
 
 const triggers = {
   'life gain sources': /^you gain life$/,
@@ -57,7 +58,7 @@ function payoffs(text: string) {
 }
 
 export function synergyProfile(card: ScryfallCard) {
-  const text = cardOracleText(card).toLowerCase();
+  const text = rulesText(card);
   const type = cardTypeLine(card).toLowerCase();
   const roles = cardRoles(card);
   const provides = new Set<Mechanic>();
@@ -73,28 +74,48 @@ export function synergyProfile(card: ScryfallCard) {
   const needs = payoffs(text);
   if (roles.includes('recursion')) needs.add('self-mill');
   if (/(?:^|[,:.] |you )mill (?:a|two|three|four|five|x|\d+) cards?\b/m.test(effectText(text))) provides.add('self-mill');
-  return { name: card.name, type, roles, provides, needs, cautions: cautions(text) };
+  return { name: card.name, traits: mechanicalTraits(text, type), type, roles, provides, needs, cautions: cautions(text) };
 }
 
 export type SynergyProfile = ReturnType<typeof synergyProfile>;
 
 export function supportFor(payoff: SynergyProfile, source: SynergyProfile) {
-  return [...payoff.needs].filter(need => source.provides.has(need));
+  return [
+    ...[...payoff.needs].filter(need => source.provides.has(need)),
+    ...[...payoff.traits.needs].filter(need => source.traits.provides.has(need)),
+  ];
+}
+
+function relationship(card: string, receives: string[], enables: string[]) {
+  const labels = [...receives, ...enables];
+  const multiplier = labels.some(label => /replacement|multiplication/.test(label));
+  const contribution = Math.max(...labels.map(weight));
+  if (contribution === 0.25) return { card, receives, enables, kind: 'support', contribution };
+  if (contribution === 0.5) return { card, receives, enables, kind: 'conditional', contribution };
+  return { card, receives, enables, kind: multiplier ? 'multiplier' : 'direct', contribution };
+}
+
+function weight(label: string) {
+  if (/^(?:artifact spell discount|artifact creature distribution|type bonus:|combat evasion)/.test(label)) return 0.25;
+  if (/untap|existing counters|tokens for sacrifice|blink/.test(label)) return 0.5;
+  return 1;
 }
 
 export function connections(profile: SynergyProfile, deck: SynergyProfile[]) {
-  const partners: string[] = [];
+  const related: string[] = [];
+  const relationships = [];
   const counts = new Map<string, number>();
   for (const other of deck) {
     if (other === profile) continue;
     const receives = supportFor(profile, other);
     const enables = supportFor(other, profile);
     if (!receives.length && !enables.length) continue;
-    partners.push(other.name);
+    related.push(other.name);
+    relationships.push(relationship(other.name, receives, enables));
     for (const label of [...receives, ...enables.map(effect => 'enables payoffs for ' + effect)]) {
       counts.set(label, (counts.get(label) ?? 0) + 1);
     }
   }
   const reasons = Array.from(counts, ([label, count]) => label + ' (' + count + ' distinct)');
-  return { name: profile.name, score: partners.length, partners: partners.slice(0, 5), reasons, cautions: profile.cautions };
+  return { name: profile.name, score: related.length, synergizes_with: related, partners: related.slice(0, 5), relationships, roles: profile.roles, reasons, cautions: profile.cautions };
 }

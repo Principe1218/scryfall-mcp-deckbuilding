@@ -18,7 +18,7 @@ import { filterSets } from "../utils/set-filters.js";
 import { iterateArrayStream, iterateCardLines, oracleArchive, type OracleArchive } from "./bulk-json-stream.js";
 import { createSearchWindowCollector } from "./search-window.js";
 import {
-  CARD_ID, SET_NUMBER, isCardName, matchCollection, recordCardFetch, type CardCacheType, type CollectionResponse,
+  CARD_ID, SET_NUMBER, isCardName, collectionIdentifier, matchCollection, recordCardFetch, type CardCacheType, type CollectionResponse,
 } from "./card-lookup.js";
 import { currentRequestSignal, shareRequest, withRequestSignal, type SharedRequest } from "./request-context.js";
 
@@ -527,6 +527,9 @@ export class ScryfallClient {
 
     return shareRequest(this.inFlightCardLookups, cacheKey, () => this.fetchCard(normalizedParams)
       .then((data) => {
+        if (!data || typeof data.name !== 'string' || !data.name.trim()) {
+          throw new ScryfallAPIError('Malformed card response', 502);
+        }
         recordCardFetch(data);
         this.cache.setWithType(cacheKey, data, cacheType);
         return data;
@@ -554,8 +557,9 @@ export class ScryfallClient {
   async *getCardCollections(identifiers: string[], cacheType: CardCacheType) {
     const cached = new Map<string, ScryfallCard | null>();
     const pending = new Map<string, string[]>();
+    const batchPrintings = identifiers.filter(value => SET_NUMBER.test(value)).length > 4;
     for (const name of identifiers) {
-      if (!isCardName(name)) continue;
+      if (!isCardName(name) && !(batchPrintings && SET_NUMBER.test(name))) continue;
       const key = cardCacheKey({ identifier: name, match: "exact" }, cacheType);
       const hit = this.cache.getWithStats<ScryfallCard>(key);
       if (hit) {
@@ -575,11 +579,12 @@ export class ScryfallClient {
       const requestKey = JSON.stringify([cacheType, group]);
       const found = await shareRequest(this.inFlightCollections, requestKey, async () => {
         const names = group.map(key => pending.get(key)![0].trim());
-        const body = JSON.stringify({ identifiers: names.map(name => ({ name })) });
+        const body = JSON.stringify({ identifiers: names.map(collectionIdentifier) });
         const response = await this.makeRequest<CollectionResponse>(
           this.baseUrl + "/cards/collection", undefined, undefined, { jsonBody: body });
         currentRequestSignal()?.throwIfAborted();
-        if (!Array.isArray(response?.data) || (response.not_found !== undefined && !Array.isArray(response.not_found))) {
+        if (!Array.isArray(response?.data) || response.data.some(card => typeof card?.name !== 'string' || !card.name.trim())
+            || (response.not_found !== undefined && !Array.isArray(response.not_found))) {
           throw new ScryfallAPIError("Invalid Scryfall collection response", 502);
         }
         const matches = matchCollection(names, response);

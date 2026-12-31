@@ -14,7 +14,7 @@ import {
   GetCardParams,
   RateLimitError
 } from '../types/mcp-types.js';
-import { generateRequestId } from '../types/mcp-errors.js';
+import { suggestionErrorMessage } from '../utils/deck-results.js';
 import { SCRYFALL_LANGUAGE_CODES } from '../utils/scryfall-languages.js';
 import { SET_CODE } from '../utils/card-identity.js';
 
@@ -128,7 +128,7 @@ export class GetCardTool {
       const retry = error.retryAfter ? ' Retry after ' + error.retryAfter + 's.' : '';
       return 'Rate limit exceeded.' + retry + ' Please wait and try again.';
     }
-    if (!(error instanceof ScryfallAPIError)) return this.formatGenericError(error, params);
+    if (!(error instanceof ScryfallAPIError)) return suggestionErrorMessage(error);
 
     switch (error.status) {
       case 404:
@@ -138,54 +138,10 @@ export class GetCardTool {
       case 429:
         return 'Rate limit exceeded. Please wait a moment and try again.';
       default:
-        return 'Scryfall API error: ' + error.message;
+        return suggestionErrorMessage(error);
     }
   }
 
-  /**
-   * Format generic errors with enhanced context and debugging information
-   */
-  private formatGenericError(error: unknown, params?: GetCardParams): string {
-    let message = "**Unexpected Error Occurred**\n\n";
-    
-    // Basic error information
-    if (error instanceof Error) {
-      message += `**Error Type:** ${error.constructor.name}\n`;
-      message += `**Message:** ${error.message}\n`;
-      
-      // Include stack trace in development
-      if (process.env.NODE_ENV === 'development' && error.stack) {
-        const stackLines = error.stack.split('\n').slice(0, 5);
-        message += `**Stack Trace:** \n\`\`\`\n${stackLines.join('\n')}\n\`\`\`\n`;
-      }
-    } else {
-      message += `**Error:** ${String(error)}\n`;
-    }
-    
-    // Request context
-    if (params) {
-      message += `\n**Request Context:**\n`;
-      message += `• Identifier: "${params.identifier}"\n`;
-      if (params.set) message += `• Set: ${params.set}\n`;
-      if (params.lang) message += `• Language: ${params.lang}\n`;
-      if (params.face) message += `• Face: ${params.face}\n`;
-      message += `• Include Image: ${params.include_image}\n`;
-    }
-    
-    // Debugging suggestions
-    message += `\n**Troubleshooting Steps:**\n`;
-    message += `1. Verify the card identifier is correct\n`;
-    message += `2. Check if the card exists in the specified set\n`;
-    message += `3. Try using the card's full name or Scryfall ID\n`;
-    message += `4. Verify network connectivity\n`;
-    
-    // Error correlation ID
-    const correlationId = generateRequestId();
-    message += `\n**Error ID:** ${correlationId}\n`;
-    message += `*Please include this ID when reporting the issue.*`;
-    
-    return message;
-  }
 }
 
 async function officialRulings(client: ScryfallClient, id: string) {

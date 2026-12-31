@@ -1,0 +1,1601 @@
+[
+  {
+    "name": "Kilo, Apogee Mind",
+    "oracle_id": "7a884166-de5a-43ba-8855-4999f39f2059",
+    "type_line": "Legendary Artifact Creature — Robot Artificer",
+    "cmc": 3,
+    "mana_cost": "{U}{R}{W}",
+    "oracle_text": "Haste\nWhenever Kilo becomes tapped, proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+    "color_identity": [
+      "R",
+      "U",
+      "W"
+    ],
+    "set": "eoc",
+    "collector_number": "3",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Ancient Den",
+    "oracle_id": "02f16726-f2f6-4943-b71a-93f8e26251d3",
+    "type_line": "Artifact Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "{T}: Add {W}.",
+    "color_identity": [
+      "W"
+    ],
+    "produced_mana": [
+      "W"
+    ],
+    "set": "eoc",
+    "collector_number": "148",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Arcane Denial",
+    "oracle_id": "ab1cc360-b9de-48d9-9983-4dfe4a7d2a37",
+    "type_line": "Instant",
+    "cmc": 2,
+    "mana_cost": "{1}{U}",
+    "oracle_text": "Counter target spell. Its controller may draw up to two cards at the beginning of the next turn's upkeep.\nYou draw a card at the beginning of the next turn's upkeep.",
+    "color_identity": [
+      "U"
+    ],
+    "set": "dsc",
+    "collector_number": "110",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Arcane Signet",
+    "oracle_id": "0bc7f093-bef0-4f1a-852c-4b75ebf54838",
+    "type_line": "Artifact",
+    "cmc": 2,
+    "mana_cost": "{2}",
+    "oracle_text": "{T}: Add one mana of any color in your commander's color identity.",
+    "color_identity": [],
+    "produced_mana": [
+      "B",
+      "G",
+      "R",
+      "U",
+      "W"
+    ],
+    "set": "eoc",
+    "collector_number": "53",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Arcee, Sharpshooter // Arcee, Acrobatic Coupe",
+    "oracle_id": "9fba3097-d53f-4ea4-b5d2-8adddaa09524",
+    "type_line": "Legendary Artifact Creature — Robot // Legendary Artifact — Vehicle",
+    "cmc": 3,
+    "color_identity": [
+      "R",
+      "W"
+    ],
+    "set": "bot",
+    "collector_number": "7",
+    "layout": "transform",
+    "card_faces": [
+      {
+        "name": "Arcee, Sharpshooter",
+        "oracle_text": "More Than Meets the Eye {R}{W} (You may cast this card converted for {R}{W}.)\nFirst strike\n{1}, Remove one or more +1/+1 counters from Arcee: It deals that much damage to target creature. Convert Arcee.",
+        "mana_cost": "{1}{R}{W}",
+        "type_line": "Legendary Artifact Creature — Robot"
+      },
+      {
+        "name": "Arcee, Acrobatic Coupe",
+        "oracle_text": "Living metal (During your turn, this Vehicle is also a creature.)\nWhenever you cast a spell that targets one or more creatures or Vehicles you control, put that many +1/+1 counters on Arcee. Convert Arcee.",
+        "mana_cost": "",
+        "type_line": "Legendary Artifact — Vehicle"
+      }
+    ],
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Big Mother Mouser",
+    "oracle_id": "94751968-e006-45d0-970b-0ed45d28e6cc",
+    "type_line": "Artifact Creature — Robot",
+    "cmc": 4,
+    "mana_cost": "{4}",
+    "oracle_text": "This creature enters with two +1/+1 counters on it.\nWhenever this creature attacks, double the number of +1/+1 counters on it.\nWhen this creature dies, create a number of 1/1 colorless Robot artifact creature tokens equal to the number of +1/+1 counters on this creature.",
+    "color_identity": [],
+    "set": "tmc",
+    "collector_number": "37",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Cathars' Crusade",
+    "oracle_id": "cc65ac73-5bef-4ecb-ad8e-39199084c027",
+    "type_line": "Enchantment",
+    "cmc": 5,
+    "mana_cost": "{3}{W}{W}",
+    "oracle_text": "Whenever a creature you control enters, put a +1/+1 counter on each creature you control.",
+    "color_identity": [
+      "W"
+    ],
+    "set": "inr",
+    "collector_number": "337",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Chaos Warp",
+    "oracle_id": "07a0cba9-8768-4fd9-a3d5-b0f83b4bf8e8",
+    "type_line": "Instant",
+    "cmc": 3,
+    "mana_cost": "{2}{R}",
+    "oracle_text": "The owner of target permanent shuffles it into their library, then reveals the top card of their library. If it's a permanent card, they put it onto the battlefield.",
+    "color_identity": [
+      "R"
+    ],
+    "set": "eoc",
+    "collector_number": "49",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Clifftop Retreat",
+    "oracle_id": "d7faa3c8-46cf-46b2-bfa4-89000307cf18",
+    "type_line": "Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "This land enters tapped unless you control a Mountain or a Plains.\n{T}: Add {R} or {W}.",
+    "color_identity": [
+      "R",
+      "W"
+    ],
+    "produced_mana": [
+      "R",
+      "W"
+    ],
+    "set": "msc",
+    "collector_number": "231",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Clock of Omens",
+    "oracle_id": "5d0f4665-aa10-4251-b590-129b59274fb3",
+    "type_line": "Artifact",
+    "cmc": 4,
+    "mana_cost": "{4}",
+    "oracle_text": "Tap two untapped artifacts you control: Untap target artifact.",
+    "color_identity": [],
+    "set": "m13",
+    "collector_number": "202",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Command Tower",
+    "oracle_id": "0895c9b7-ae7d-4bb3-af17-3b75deb50a25",
+    "type_line": "Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "{T}: Add one mana of any color in your commander's color identity.",
+    "color_identity": [],
+    "produced_mana": [
+      "B",
+      "G",
+      "R",
+      "U",
+      "W"
+    ],
+    "set": "c19",
+    "collector_number": "237",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Contentious Plan",
+    "oracle_id": "2fc6de19-9d04-422b-90bc-eee2f9f8c84c",
+    "type_line": "Sorcery",
+    "cmc": 2,
+    "mana_cost": "{1}{U}",
+    "oracle_text": "Proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)\nDraw a card.",
+    "color_identity": [
+      "U"
+    ],
+    "set": "war",
+    "collector_number": "46",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Curie, Emergent Intelligence",
+    "oracle_id": "48cf6b88-6bca-49d4-9951-36d98befa588",
+    "type_line": "Legendary Artifact Creature — Robot",
+    "cmc": 2,
+    "mana_cost": "{1}{U}",
+    "oracle_text": "Whenever Curie deals combat damage to a player, draw cards equal to its base power.\n{1}{U}, Exile another nontoken artifact creature you control: Curie becomes a copy of the exiled creature, except it has \"Whenever this creature deals combat damage to a player, draw cards equal to its base power.\"",
+    "color_identity": [
+      "U"
+    ],
+    "set": "pip",
+    "collector_number": "30",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Darksteel Reactor",
+    "oracle_id": "bc483bab-14fb-498d-9310-9c070766c7ae",
+    "type_line": "Artifact",
+    "cmc": 4,
+    "mana_cost": "{4}",
+    "oracle_text": "Indestructible (Effects that say \"destroy\" don't destroy this artifact.)\nAt the beginning of your upkeep, you may put a charge counter on this artifact.\nWhen this artifact has twenty or more charge counters on it, you win the game.",
+    "color_identity": [],
+    "set": "eoc",
+    "collector_number": "134",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Depthshaker Titan",
+    "oracle_id": "23bf0648-7097-41df-a539-1d36ac42cf9c",
+    "type_line": "Artifact Creature — Robot",
+    "cmc": 7,
+    "mana_cost": "{5}{R}{R}",
+    "oracle_text": "When this creature enters, any number of target noncreature artifacts you control become 3/3 artifact creatures. Sacrifice them at the beginning of the next end step.\nEach artifact creature you control has melee, trample, and haste. (Whenever a creature with melee attacks, it gets +1/+1 until end of turn for each opponent you attacked this combat.)",
+    "color_identity": [
+      "R"
+    ],
+    "set": "eoc",
+    "collector_number": "9",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Dockworker Drone",
+    "oracle_id": "aa704b26-729a-4d0f-b92d-56aadb1e20b9",
+    "type_line": "Artifact Creature — Robot",
+    "cmc": 2,
+    "mana_cost": "{1}{W}",
+    "oracle_text": "This creature enters with a +1/+1 counter on it.\nWhen this creature dies, put its counters on target creature you control.",
+    "color_identity": [
+      "W"
+    ],
+    "set": "eoe",
+    "collector_number": "11",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "ED-E, Lonesome Eyebot",
+    "oracle_id": "1b1bbad2-13b3-4716-85ef-3956268e23ad",
+    "type_line": "Legendary Artifact Creature — Robot",
+    "cmc": 3,
+    "mana_cost": "{3}",
+    "oracle_text": "Flying\nED-E My Love — Whenever you attack, if the number of attacking creatures is greater than the number of quest counters on ED-E, put a quest counter on it.\n{2}, Sacrifice ED-E: Draw a card, then draw an additional card for each quest counter on ED-E.",
+    "color_identity": [],
+    "set": "pip",
+    "collector_number": "131",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Exotic Orchard",
+    "oracle_id": "27b047e3-0d41-45e2-98e9-9391d7923a1e",
+    "type_line": "Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "{T}: Add one mana of any color that a land an opponent controls could produce.",
+    "color_identity": [],
+    "produced_mana": [
+      "B",
+      "G",
+      "R",
+      "U",
+      "W"
+    ],
+    "set": "voc",
+    "collector_number": "173",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Fellwar Stone",
+    "oracle_id": "95560508-7ac9-4be9-8a3f-3c7d5b52807b",
+    "type_line": "Artifact",
+    "cmc": 2,
+    "mana_cost": "{2}",
+    "oracle_text": "{T}: Add one mana of any color that a land an opponent controls could produce.",
+    "color_identity": [],
+    "produced_mana": [
+      "B",
+      "G",
+      "R",
+      "U",
+      "W"
+    ],
+    "set": "ecc",
+    "collector_number": "141",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Flawless Maneuver",
+    "oracle_id": "4e183439-17d2-47ff-9d99-5e22821d91e3",
+    "type_line": "Instant",
+    "cmc": 3,
+    "mana_cost": "{2}{W}",
+    "oracle_text": "If you control a commander, you may cast this spell without paying its mana cost.\nCreatures you control gain indestructible until end of turn.",
+    "color_identity": [
+      "W"
+    ],
+    "set": "c20",
+    "collector_number": "26",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Flux Channeler",
+    "oracle_id": "83874e60-291b-47a7-ba9f-69437fa7e3c7",
+    "type_line": "Creature — Human Wizard",
+    "cmc": 3,
+    "mana_cost": "{2}{U}",
+    "oracle_text": "Whenever you cast a noncreature spell, proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+    "color_identity": [
+      "U"
+    ],
+    "set": "war",
+    "collector_number": "52",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Glacial Fortress",
+    "oracle_id": "027dd013-baa7-4111-b3c9-f4d1414e9c45",
+    "type_line": "Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "This land enters tapped unless you control a Plains or an Island.\n{T}: Add {W} or {U}.",
+    "color_identity": [
+      "U",
+      "W"
+    ],
+    "produced_mana": [
+      "U",
+      "W"
+    ],
+    "set": "ltc",
+    "collector_number": "315",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Glimmervoid",
+    "oracle_id": "b92e9854-4527-4133-8615-e282a213e7e3",
+    "type_line": "Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "At the beginning of the end step, if you control no artifacts, sacrifice this land.\n{T}: Add one mana of any color.",
+    "color_identity": [],
+    "produced_mana": [
+      "B",
+      "G",
+      "R",
+      "U",
+      "W"
+    ],
+    "set": "mma",
+    "collector_number": "223",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Great Furnace",
+    "oracle_id": "f4819061-b0b5-48ab-af7b-6525c3d2eab7",
+    "type_line": "Artifact Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "{T}: Add {R}.",
+    "color_identity": [
+      "R"
+    ],
+    "produced_mana": [
+      "R"
+    ],
+    "set": "cm2",
+    "collector_number": "255",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Guidelight Optimizer",
+    "oracle_id": "045488b3-0206-4dcd-91ab-59ec542f06c0",
+    "type_line": "Artifact Creature — Robot",
+    "cmc": 2,
+    "mana_cost": "{1}{U}",
+    "oracle_text": "{T}: Add {U}. Spend this mana only to cast an artifact spell or activate an ability.",
+    "color_identity": [
+      "U"
+    ],
+    "produced_mana": [
+      "U"
+    ],
+    "set": "dft",
+    "collector_number": "45",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Hallowed Fountain",
+    "oracle_id": "f1750962-a87c-49f6-b731-02ae971ac6ea",
+    "type_line": "Land — Plains Island",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "({T}: Add {W} or {U}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+    "color_identity": [
+      "U",
+      "W"
+    ],
+    "produced_mana": [
+      "U",
+      "W"
+    ],
+    "set": "rna",
+    "collector_number": "251",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Inexorable Tide",
+    "oracle_id": "40ec0a47-badf-4074-b0a8-749bb7c17b95",
+    "type_line": "Enchantment",
+    "cmc": 5,
+    "mana_cost": "{3}{U}{U}",
+    "oracle_text": "Whenever you cast a spell, proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+    "color_identity": [
+      "U"
+    ],
+    "set": "fic",
+    "collector_number": "265",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Interface Ace",
+    "oracle_id": "c4272676-a38a-4b23-988e-9cdb2feb46c1",
+    "type_line": "Artifact Creature — Robot Pilot",
+    "cmc": 2,
+    "mana_cost": "{1}{W}",
+    "oracle_text": "This creature saddles Mounts and crews Vehicles using its toughness rather than its power.\nWhenever this creature becomes tapped during your turn, untap it. This ability triggers only once each turn.",
+    "color_identity": [
+      "W"
+    ],
+    "set": "dft",
+    "collector_number": "17",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Inventors' Fair",
+    "oracle_id": "91d4a5fe-fd6d-4b14-a63f-61b4d0ecd9c4",
+    "type_line": "Legendary Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "At the beginning of your upkeep, if you control three or more artifacts, you gain 1 life.\n{T}: Add {C}.\n{4}, {T}, Sacrifice Inventors' Fair: Search your library for an artifact card, reveal it, put it into your hand, then shuffle. Activate only if you control three or more artifacts.",
+    "color_identity": [],
+    "produced_mana": [
+      "C"
+    ],
+    "set": "sld",
+    "collector_number": "1735",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Island",
+    "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+    "type_line": "Basic Land — Island",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "({T}: Add {U}.)",
+    "color_identity": [
+      "U"
+    ],
+    "produced_mana": [
+      "U"
+    ],
+    "set": "j25",
+    "collector_number": "86",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Karn's Bastion",
+    "oracle_id": "9fb8cd81-403a-4988-8f1c-b8eccf8abd9c",
+    "type_line": "Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "{T}: Add {C}.\n{4}, {T}: Proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+    "color_identity": [],
+    "produced_mana": [
+      "C"
+    ],
+    "set": "ncc",
+    "collector_number": "410",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Kavaron Harrier",
+    "oracle_id": "1972e0db-e595-4ec2-b97c-902561bb275b",
+    "type_line": "Artifact Creature — Robot Soldier",
+    "cmc": 1,
+    "mana_cost": "{R}",
+    "oracle_text": "Whenever this creature attacks, you may pay {2}. If you do, create a 2/2 colorless Robot artifact creature token that's tapped and attacking. Sacrifice that token at end of combat.",
+    "color_identity": [
+      "R"
+    ],
+    "set": "eoe",
+    "collector_number": "139",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Krang, the All-Powerful",
+    "oracle_id": "466d5226-f4c7-4d69-9f56-4f893010127f",
+    "type_line": "Legendary Artifact Creature — Utrom Robot",
+    "cmc": 5,
+    "mana_cost": "{4}{U}",
+    "oracle_text": "If a player drawing a card causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.\nWhenever a player draws their second card each turn, put a +1/+1 counter on Krang.",
+    "color_identity": [
+      "U"
+    ],
+    "set": "tmc",
+    "collector_number": "13",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Krang, Utrom Warlord",
+    "oracle_id": "2d56a491-b3eb-4f3e-82ab-981d3036c45d",
+    "type_line": "Legendary Artifact Creature — Utrom Robot",
+    "cmc": 9,
+    "mana_cost": "{9}",
+    "oracle_text": "Flying, trample, indestructible, haste\nOther artifact creatures you control have flying, trample, indestructible, and haste.",
+    "color_identity": [],
+    "set": "tmt",
+    "collector_number": "175",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Lightning Greaves",
+    "oracle_id": "ca204b66-8d0c-431a-8d34-282f7c2d17da",
+    "type_line": "Artifact — Equipment",
+    "cmc": 2,
+    "mana_cost": "{2}",
+    "oracle_text": "Equipped creature has haste and shroud. (It can't be the target of spells or abilities.)\nEquip {0}",
+    "color_identity": [],
+    "set": "who",
+    "collector_number": "243",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Machinesmith Automaton",
+    "oracle_id": "945e8443-9647-4eab-b091-ee8e7bc347f5",
+    "type_line": "Artifact Creature — Robot Villain",
+    "cmc": 3,
+    "mana_cost": "{2}{R}",
+    "oracle_text": "Trample\nWhenever another artifact you control enters, put a +1/+1 counter on this creature.",
+    "color_identity": [
+      "R"
+    ],
+    "set": "msh",
+    "collector_number": "144",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Mechan Assembler",
+    "oracle_id": "2c2ef1ed-2f93-48c5-bf86-e46318599aeb",
+    "type_line": "Artifact Creature — Robot Artificer",
+    "cmc": 5,
+    "mana_cost": "{4}{U}",
+    "oracle_text": "Whenever another artifact you control enters, create a 2/2 colorless Robot artifact creature token. This ability triggers only once each turn.",
+    "color_identity": [
+      "U"
+    ],
+    "set": "eoe",
+    "collector_number": "63",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Mechanized Ninja Cavalry",
+    "oracle_id": "2db8dda3-8136-4cf2-ba2d-ecc344a36725",
+    "type_line": "Artifact Creature — Robot Ninja",
+    "cmc": 2,
+    "mana_cost": "{1}{R/W}",
+    "oracle_text": "When this creature enters, create a 1/1 colorless Robot artifact creature token.",
+    "color_identity": [
+      "R",
+      "W"
+    ],
+    "set": "tmt",
+    "collector_number": "156",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Metalhead",
+    "oracle_id": "7df45a2a-75bc-4343-8dad-3a642efd13ee",
+    "type_line": "Legendary Artifact Creature — Robot Turtle",
+    "cmc": 5,
+    "mana_cost": "{4}{U}",
+    "oracle_text": "When Metalhead enters, return up to one other target artifact or creature to its owner's hand.\n{R}, Sacrifice another artifact: Put a +1/+1 counter on Metalhead. He gains menace and haste until end of turn.",
+    "color_identity": [
+      "R",
+      "U"
+    ],
+    "set": "tmt",
+    "collector_number": "44",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Mind Stone",
+    "oracle_id": "c97361b5-af16-4a7b-af85-a429dbaf4ad2",
+    "type_line": "Artifact",
+    "cmc": 2,
+    "mana_cost": "{2}",
+    "oracle_text": "{T}: Add {C}.\n{1}, {T}, Sacrifice this artifact: Draw a card.",
+    "color_identity": [],
+    "produced_mana": [
+      "C"
+    ],
+    "set": "who",
+    "collector_number": "244",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Mondrak, Glory Dominus",
+    "oracle_id": "fe83087d-c6c1-40be-9295-baaa1c6b2db1",
+    "type_line": "Legendary Creature — Phyrexian Horror",
+    "cmc": 4,
+    "mana_cost": "{2}{W}{W}",
+    "oracle_text": "If one or more tokens would be created under your control, twice that many of those tokens are created instead.\n{1}{W/P}{W/P}, Sacrifice two other artifacts and/or creatures: Put an indestructible counter on Mondrak. ({W/P} can be paid with either {W} or 2 life.)",
+    "color_identity": [
+      "W"
+    ],
+    "set": "one",
+    "collector_number": "23",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Mountain",
+    "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+    "type_line": "Basic Land — Mountain",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "({T}: Add {R}.)",
+    "color_identity": [
+      "R"
+    ],
+    "produced_mana": [
+      "R"
+    ],
+    "set": "j25",
+    "collector_number": "90",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Mystic Monastery",
+    "oracle_id": "834b8f71-9a45-42ae-9e99-e749fa6fb45e",
+    "type_line": "Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "This land enters tapped.\n{T}: Add {U}, {R}, or {W}.",
+    "color_identity": [
+      "R",
+      "U",
+      "W"
+    ],
+    "produced_mana": [
+      "R",
+      "U",
+      "W"
+    ],
+    "set": "c19",
+    "collector_number": "262",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Nanoform Sentinel",
+    "oracle_id": "07155470-c5ab-41ae-ade3-bdc06d357379",
+    "type_line": "Artifact Creature — Robot",
+    "cmc": 3,
+    "mana_cost": "{2}{U}",
+    "oracle_text": "Whenever this creature becomes tapped, untap another target permanent. This ability triggers only once each turn.",
+    "color_identity": [
+      "U"
+    ],
+    "set": "eoe",
+    "collector_number": "71",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Oreplate Pangolin",
+    "oracle_id": "72e8c978-f66d-42e1-ac5f-d1c307d7b93c",
+    "type_line": "Artifact Creature — Robot Pangolin",
+    "cmc": 2,
+    "mana_cost": "{1}{R}",
+    "oracle_text": "Whenever another artifact you control enters, you may pay {1}. If you do, put a +1/+1 counter on this creature.",
+    "color_identity": [
+      "R"
+    ],
+    "set": "eoe",
+    "collector_number": "150",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Patrolling Peacemaker",
+    "oracle_id": "aa44171d-1c76-40a7-82fc-5ef2abbca647",
+    "type_line": "Artifact Creature — Robot Soldier",
+    "cmc": 3,
+    "mana_cost": "{2}{W}",
+    "oracle_text": "This creature enters with two +1/+1 counters on it.\nWhenever an opponent commits a crime, proliferate. (They commit a crime if they target an opponent, anything an opponent controls, and/or cards in an opponent's graveyard. To proliferate, you choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+    "color_identity": [
+      "W"
+    ],
+    "set": "eoc",
+    "collector_number": "5",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Pinnacle Emissary",
+    "oracle_id": "522e8db5-857e-492f-afed-d60cd2ce3dcd",
+    "type_line": "Artifact Creature — Robot",
+    "cmc": 3,
+    "mana_cost": "{1}{U}{R}",
+    "oracle_text": "Whenever you cast an artifact spell, create a 1/1 colorless Drone artifact creature token with flying and \"This token can block only creatures with flying.\"\nWarp {U/R} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)",
+    "color_identity": [
+      "R",
+      "U"
+    ],
+    "set": "eoe",
+    "collector_number": "223",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Plains",
+    "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+    "type_line": "Basic Land — Plains",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "({T}: Add {W}.)",
+    "color_identity": [
+      "W"
+    ],
+    "produced_mana": [
+      "W"
+    ],
+    "set": "j25",
+    "collector_number": "81",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Raugrin Triome",
+    "oracle_id": "c7fa1dda-9312-4ec8-82cd-a1ba7bc33497",
+    "type_line": "Land — Island Mountain Plains",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "({T}: Add {U}, {R}, or {W}.)\nThis land enters tapped.\nCycling {3} ({3}, Discard this card: Draw a card.)",
+    "color_identity": [
+      "R",
+      "U",
+      "W"
+    ],
+    "produced_mana": [
+      "R",
+      "U",
+      "W"
+    ],
+    "set": "piko",
+    "collector_number": "251p",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Ravenous Robots",
+    "oracle_id": "45873747-f2a4-4d83-9492-bfc97df7b605",
+    "type_line": "Artifact Creature — Robot",
+    "cmc": 2,
+    "mana_cost": "{1}{R}",
+    "oracle_text": "Whenever you cast an artifact spell, create a 1/1 colorless Robot artifact creature token.\n{R}, {T}: Creature tokens you control gain haste until end of turn.",
+    "color_identity": [
+      "R"
+    ],
+    "set": "tmt",
+    "collector_number": "106",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Razortide Bridge",
+    "oracle_id": "6cb37ac1-dd11-4a8c-bca5-ef44d828059f",
+    "type_line": "Artifact Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "This land enters tapped.\nIndestructible\n{T}: Add {W} or {U}.",
+    "color_identity": [
+      "U",
+      "W"
+    ],
+    "produced_mana": [
+      "U",
+      "W"
+    ],
+    "set": "mh2",
+    "collector_number": "252",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Reliquary Tower",
+    "oracle_id": "c23e5b80-08d2-4e24-9908-fe2aa4f30f6f",
+    "type_line": "Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "You have no maximum hand size.\n{T}: Add {C}.",
+    "color_identity": [],
+    "produced_mana": [
+      "C"
+    ],
+    "set": "m19",
+    "collector_number": "254",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Rustvale Bridge",
+    "oracle_id": "a3faf70d-c034-4692-9e92-1922029e3852",
+    "type_line": "Artifact Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "This land enters tapped.\nIndestructible\n{T}: Add {R} or {W}.",
+    "color_identity": [
+      "R",
+      "W"
+    ],
+    "produced_mana": [
+      "R",
+      "W"
+    ],
+    "set": "plst",
+    "collector_number": "MH2-253",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Sacred Foundry",
+    "oracle_id": "45181cb8-2090-4471-ba90-e5a8f04d525f",
+    "type_line": "Land — Mountain Plains",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "({T}: Add {R} or {W}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+    "color_identity": [
+      "R",
+      "W"
+    ],
+    "produced_mana": [
+      "R",
+      "W"
+    ],
+    "set": "eoe",
+    "collector_number": "256",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Seat of the Synod",
+    "oracle_id": "39451b4d-cd7a-40da-b457-cb51b609173f",
+    "type_line": "Artifact Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "{T}: Add {U}.",
+    "color_identity": [
+      "U"
+    ],
+    "produced_mana": [
+      "U"
+    ],
+    "set": "j25",
+    "collector_number": "773",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Securitron Squadron",
+    "oracle_id": "96312b75-3110-4506-9f95-0c6c17d9da11",
+    "type_line": "Artifact Creature — Robot",
+    "cmc": 2,
+    "mana_cost": "{1}{W}",
+    "oracle_text": "Squad {3} (As an additional cost to cast this spell, you may pay {3} any number of times. When this creature enters, create that many tokens that are copies of it.)\nVigilance\nWhenever a creature token you control enters, put a +1/+1 counter on it.",
+    "color_identity": [
+      "W"
+    ],
+    "set": "pip",
+    "collector_number": "23",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Silverbluff Bridge",
+    "oracle_id": "081bfd50-a436-463b-9d2c-5bc8a32b387c",
+    "type_line": "Artifact Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "This land enters tapped.\nIndestructible\n{T}: Add {U} or {R}.",
+    "color_identity": [
+      "R",
+      "U"
+    ],
+    "produced_mana": [
+      "R",
+      "U"
+    ],
+    "set": "pip",
+    "collector_number": "290",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Sol Ring",
+    "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+    "type_line": "Artifact",
+    "cmc": 1,
+    "mana_cost": "{1}",
+    "oracle_text": "{T}: Add {C}{C}.",
+    "color_identity": [],
+    "produced_mana": [
+      "C"
+    ],
+    "set": "eoc",
+    "collector_number": "57",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Spire of Industry",
+    "oracle_id": "55a519b4-61cb-448a-875b-4d6dbe00580f",
+    "type_line": "Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "{T}: Add {C}.\n{T}, Pay 1 life: Add one mana of any color. Activate only if you control an artifact.",
+    "color_identity": [],
+    "produced_mana": [
+      "B",
+      "C",
+      "G",
+      "R",
+      "U",
+      "W"
+    ],
+    "set": "nec",
+    "collector_number": "178",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Steady Progress",
+    "oracle_id": "d2145ad3-fe7e-459b-b155-1b3ed089e936",
+    "type_line": "Instant",
+    "cmc": 3,
+    "mana_cost": "{2}{U}",
+    "oracle_text": "Proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)\nDraw a card.",
+    "color_identity": [
+      "U"
+    ],
+    "set": "mm2",
+    "collector_number": "58",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Steam Vents",
+    "oracle_id": "17039058-822d-409f-938c-b727a366ba63",
+    "type_line": "Land — Island Mountain",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "({T}: Add {U} or {R}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+    "color_identity": [
+      "R",
+      "U"
+    ],
+    "produced_mana": [
+      "R",
+      "U"
+    ],
+    "set": "grn",
+    "collector_number": "257",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Steel Overseer",
+    "oracle_id": "986ae327-f433-4c58-93dc-afc544b9bfcb",
+    "type_line": "Artifact Creature — Construct",
+    "cmc": 2,
+    "mana_cost": "{2}",
+    "oracle_text": "{T}: Put a +1/+1 counter on each artifact creature you control.",
+    "color_identity": [],
+    "set": "m20",
+    "collector_number": "239",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Steelswarm Operator",
+    "oracle_id": "770b2097-5178-42d2-be6c-393b4bfe3727",
+    "type_line": "Artifact Creature — Robot Soldier",
+    "cmc": 2,
+    "mana_cost": "{1}{U}",
+    "oracle_text": "Flying\n{T}: Add {U}. Spend this mana only to cast an artifact spell.\n{T}: Add {U}{U}. Spend this mana only to activate abilities of artifact sources.",
+    "color_identity": [
+      "U"
+    ],
+    "produced_mana": [
+      "U"
+    ],
+    "set": "eoe",
+    "collector_number": "80",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Sulfur Falls",
+    "oracle_id": "6a6c5e17-6465-4a1f-9d63-8a3ce2edc522",
+    "type_line": "Land",
+    "cmc": 0,
+    "mana_cost": "",
+    "oracle_text": "This land enters tapped unless you control an Island or a Mountain.\n{T}: Add {U} or {R}.",
+    "color_identity": [
+      "R",
+      "U"
+    ],
+    "produced_mana": [
+      "R",
+      "U"
+    ],
+    "set": "dom",
+    "collector_number": "247",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Super-Adaptoid",
+    "oracle_id": "f93fa6ec-1f13-4109-aa60-11e148f7ba88",
+    "type_line": "Legendary Artifact Creature — Robot Villain",
+    "cmc": 2,
+    "mana_cost": "{2}",
+    "oracle_text": "Super-Adaptoid's power is equal to the number of legendary creatures you control.\nWhenever Super-Adaptoid enters or attacks, choose another target creature. If that creature has haste and Super-Adaptoid doesn't, put a haste counter on Super-Adaptoid. Do the same for flying, first strike, double strike, deathtouch, indestructible, lifelink, menace, reach, trample, and vigilance.",
+    "color_identity": [],
+    "set": "msh",
+    "collector_number": "428",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Surge Conductor",
+    "oracle_id": "dc11d9dc-7d18-45dc-955b-d0ba71fc0db8",
+    "type_line": "Artifact Creature — Robot",
+    "cmc": 3,
+    "mana_cost": "{3}",
+    "oracle_text": "Whenever another nontoken artifact you control enters, proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+    "color_identity": [],
+    "set": "eoc",
+    "collector_number": "19",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Swan Song",
+    "oracle_id": "8ddfc283-c9b4-41a5-af88-cf0068e986cc",
+    "type_line": "Instant",
+    "cmc": 1,
+    "mana_cost": "{U}",
+    "oracle_text": "Counter target enchantment, instant, or sorcery spell. Its controller creates a 2/2 blue Bird creature token with flying.",
+    "color_identity": [
+      "U"
+    ],
+    "set": "eoc",
+    "collector_number": "46",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Swiftfoot Boots",
+    "oracle_id": "c8b143ad-43ec-4e0d-a440-e348daa31391",
+    "type_line": "Artifact — Equipment",
+    "cmc": 2,
+    "mana_cost": "{2}",
+    "oracle_text": "Equipped creature has hexproof and haste. (It can't be the target of spells or abilities your opponents control. It can attack and {T} no matter when it came under your control.)\nEquip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)",
+    "color_identity": [],
+    "set": "ncc",
+    "collector_number": "382",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Sword of Truth and Justice",
+    "oracle_id": "7a8baaf9-e21f-41a0-9f15-80764f6e5e68",
+    "type_line": "Artifact — Equipment",
+    "cmc": 3,
+    "mana_cost": "{3}",
+    "oracle_text": "Equipped creature gets +2/+2 and has protection from white and from blue.\nWhenever equipped creature deals combat damage to a player, put a +1/+1 counter on a creature you control, then proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)\nEquip {2}",
+    "color_identity": [],
+    "set": "aa1",
+    "collector_number": "15",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Swords to Plowshares",
+    "oracle_id": "b1544f21-7e98-461b-aed5-e748b0168c52",
+    "type_line": "Instant",
+    "cmc": 1,
+    "mana_cost": "{W}",
+    "oracle_text": "Exile target creature. Its controller gains life equal to its power.",
+    "color_identity": [
+      "W"
+    ],
+    "set": "eoc",
+    "collector_number": "45",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Talisman of Conviction",
+    "oracle_id": "6c326439-5620-4ec6-a56a-fe9c3d5d2a46",
+    "type_line": "Artifact",
+    "cmc": 2,
+    "mana_cost": "{2}",
+    "oracle_text": "{T}: Add {C}.\n{T}: Add {R} or {W}. This artifact deals 1 damage to you.",
+    "color_identity": [
+      "R",
+      "W"
+    ],
+    "produced_mana": [
+      "C",
+      "R",
+      "W"
+    ],
+    "set": "who",
+    "collector_number": "247",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Talisman of Creativity",
+    "oracle_id": "14d2979d-5728-42d7-a027-0eb1f754655d",
+    "type_line": "Artifact",
+    "cmc": 2,
+    "mana_cost": "{2}",
+    "oracle_text": "{T}: Add {C}.\n{T}: Add {U} or {R}. This artifact deals 1 damage to you.",
+    "color_identity": [
+      "R",
+      "U"
+    ],
+    "produced_mana": [
+      "C",
+      "R",
+      "U"
+    ],
+    "set": "mh1",
+    "collector_number": "231",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Talisman of Progress",
+    "oracle_id": "00e35322-1a9a-41e3-9ce1-359c8eaa3bc7",
+    "type_line": "Artifact",
+    "cmc": 2,
+    "mana_cost": "{2}",
+    "oracle_text": "{T}: Add {C}.\n{T}: Add {W} or {U}. This artifact deals 1 damage to you.",
+    "color_identity": [
+      "U",
+      "W"
+    ],
+    "produced_mana": [
+      "C",
+      "U",
+      "W"
+    ],
+    "set": "who",
+    "collector_number": "253",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Tekuthal, Inquiry Dominus",
+    "oracle_id": "4716ab91-30e6-4c63-8389-a9db8f9414d8",
+    "type_line": "Legendary Creature — Phyrexian Horror",
+    "cmc": 4,
+    "mana_cost": "{2}{U}{U}",
+    "oracle_text": "Flying\nIf you would proliferate, proliferate twice instead.\n{1}{U/P}{U/P}, Remove three counters from among other artifacts, creatures, and planeswalkers you control: Put an indestructible counter on Tekuthal. ({U/P} can be paid with either {U} or 2 life.)",
+    "color_identity": [
+      "U"
+    ],
+    "set": "eoc",
+    "collector_number": "78",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Tezzeret, Cruel Captain",
+    "oracle_id": "0eb11b2d-a397-48da-a0f3-9f0f83f42282",
+    "type_line": "Legendary Planeswalker — Tezzeret",
+    "cmc": 3,
+    "mana_cost": "{3}",
+    "oracle_text": "Whenever an artifact you control enters, put a loyalty counter on Tezzeret.\n0: Untap target artifact or creature. If it's an artifact creature, put a +1/+1 counter on it.\n−3: Search your library for an artifact card with mana value 1 or less, reveal it, put it into your hand, then shuffle.\n−7: You get an emblem with \"At the beginning of combat on your turn, put three +1/+1 counters on target artifact you control. If it's not a creature, it becomes a 0/0 Robot artifact creature.\"",
+    "color_identity": [],
+    "set": "peoe",
+    "collector_number": "2p",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Tezzeret's Gambit",
+    "oracle_id": "b33d2b77-f068-4fdc-a1a8-0353a35e3973",
+    "type_line": "Sorcery",
+    "cmc": 4,
+    "mana_cost": "{3}{U/P}",
+    "oracle_text": "({U/P} can be paid with either {U} or 2 life.)\nDraw two cards, then proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+    "color_identity": [
+      "U"
+    ],
+    "set": "eoc",
+    "collector_number": "47",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Thousand-Year Elixir",
+    "oracle_id": "4dc5726e-2f7e-4c2b-9616-c3301d212f78",
+    "type_line": "Artifact",
+    "cmc": 3,
+    "mana_cost": "{3}",
+    "oracle_text": "You may activate abilities of creatures you control as though those creatures had haste.\n{1}, {T}: Untap target creature.",
+    "color_identity": [],
+    "set": "cma",
+    "collector_number": "236",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Thran Dynamo",
+    "oracle_id": "a699c663-8131-4045-9265-a83e86609374",
+    "type_line": "Artifact",
+    "cmc": 4,
+    "mana_cost": "{4}",
+    "oracle_text": "{T}: Add {C}{C}{C}.",
+    "color_identity": [],
+    "produced_mana": [
+      "C"
+    ],
+    "set": "c19",
+    "collector_number": "225",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Throne of Geth",
+    "oracle_id": "5a5f39ab-21b4-415f-aa1f-d8fad420d372",
+    "type_line": "Artifact",
+    "cmc": 2,
+    "mana_cost": "{2}",
+    "oracle_text": "{T}, Sacrifice an artifact: Proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+    "color_identity": [],
+    "set": "som",
+    "collector_number": "211",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Thrummingbird",
+    "oracle_id": "eac94269-4baa-4b8e-a0fd-d6b227d1cde3",
+    "type_line": "Creature — Phyrexian Bird Horror",
+    "cmc": 2,
+    "mana_cost": "{1}{U}",
+    "oracle_text": "Flying\nWhenever this creature deals combat damage to a player, proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+    "color_identity": [
+      "U"
+    ],
+    "set": "one",
+    "collector_number": "72",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Ultron Drone",
+    "oracle_id": "51c1f21d-1512-4885-bfdc-58790cf77d51",
+    "type_line": "Artifact Creature — Robot Villain",
+    "cmc": 3,
+    "mana_cost": "{3}",
+    "oracle_text": "Power-up — {6}: Put two +1/+1 counters on this creature and create a 2/2 colorless Robot Villain artifact creature token. (Activate each power-up ability only once. Reduce the cost by its mana cost if it entered this turn.)",
+    "color_identity": [],
+    "set": "msh",
+    "collector_number": "253",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Ultron, Artificial Malevolence",
+    "oracle_id": "a8f25e67-2112-4355-9298-363ed04a5cb8",
+    "type_line": "Legendary Artifact Creature — Robot Villain",
+    "cmc": 3,
+    "mana_cost": "{3}",
+    "oracle_text": "Whenever another nontoken artifact you control enters, you may pay {2}. If you do, create a token that's a copy of it. If the token isn't a creature, it becomes a 2/2 Robot Villain creature in addition to its other types.",
+    "color_identity": [],
+    "set": "msh",
+    "collector_number": "252",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Ultron, Machine Overlord",
+    "oracle_id": "19fd953c-b6d4-457f-b85f-b681c5b0e341",
+    "type_line": "Legendary Artifact Creature — Robot Villain",
+    "cmc": 5,
+    "mana_cost": "{5}",
+    "oracle_text": "Flying\nOther Robots and Constructs you control get +2/+2.",
+    "color_identity": [],
+    "set": "msc",
+    "collector_number": "507",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Unbreakable Formation",
+    "oracle_id": "97435e03-2fff-4fe0-8fa9-69ab0a046a33",
+    "type_line": "Instant",
+    "cmc": 3,
+    "mana_cost": "{2}{W}",
+    "oracle_text": "Creatures you control gain indestructible until end of turn.\nAddendum — If you cast this spell during your main phase, put a +1/+1 counter on each of those creatures and they gain vigilance until end of turn.",
+    "color_identity": [
+      "W"
+    ],
+    "set": "rna",
+    "collector_number": "29",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Unwinding Clock",
+    "oracle_id": "153fac93-5d2b-4348-a468-a5eef6a12da3",
+    "type_line": "Artifact",
+    "cmc": 4,
+    "mana_cost": "{4}",
+    "oracle_text": "Untap all artifacts you control during each other player's untap step.",
+    "color_identity": [],
+    "set": "plst",
+    "collector_number": "NPH-164",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Vandalblast",
+    "oracle_id": "3567c3c8-b3c7-45b7-935b-b1fdbc973720",
+    "type_line": "Sorcery",
+    "cmc": 1,
+    "mana_cost": "{R}",
+    "oracle_text": "Destroy target artifact you don't control.\nOverload {4}{R} (You may cast this spell for its overload cost. If you do, change \"target\" in its text to \"each.\")",
+    "color_identity": [
+      "R"
+    ],
+    "set": "fic",
+    "collector_number": "298",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  },
+  {
+    "name": "Voyager Quickwelder",
+    "oracle_id": "87e8c044-5f83-437d-a89e-8a95559045f6",
+    "type_line": "Artifact Creature — Robot Artificer",
+    "cmc": 3,
+    "mana_cost": "{2}{W}",
+    "oracle_text": "Artifact spells you cast cost {1} less to cast.",
+    "color_identity": [
+      "W"
+    ],
+    "set": "dft",
+    "collector_number": "37",
+    "layout": "normal",
+    "legalities": {
+      "commander": "legal"
+    }
+  }
+]

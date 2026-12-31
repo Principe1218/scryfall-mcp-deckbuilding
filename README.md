@@ -260,7 +260,7 @@ Operational notes:
 - Non-English `get_card` lookups use Scryfall language codes, including `zhs`, `zht`, and `grc`, with its localized set/collector endpoint. Name and UUID lookups first resolve a printing, then request that printing in the selected language; unavailable translations return a lookup error.
 - `get_card_prices`, alternative targets, batch pricing, budget suggestions and deck cost advice share six-hour price lookups. Quotes identify the printing and the server retrieval time where available. Search pages have a separate 30-minute lifetime. Card details retain their 24-hour cache, but stale prices are omitted from details and prompts after six hours.
 - When requested price comparisons fail, `get_card_prices` retains the base price and identifies unavailable comparison categories. A throttled comparison stops further comparison requests and includes available retry guidance.
-- Batch and deck analysis resolve names exactly first. Both disclose substitutions after a confirmed exact miss. Lists with more than four unique entries use Scryfall collections for uncached names in groups of up to 75. Identifiers and unmatched responses use individual lookups. Duplicate copies still count toward totals. Deck lists are bounded to 64 KiB, 100 distinct name and printing combinations, 10,000 total cards, and 1,000 copies per entry.
+- Batch and deck analysis resolve names exactly first. Both disclose substitutions after a confirmed exact miss. Lists with more than four unique entries use Scryfall collections for uncached names in groups of up to 75. More than four set/collector identifiers also qualify for batching. UUIDs, small printing groups and unaccounted responses use individual lookups. Explicit printing misses never trigger fuzzy lookup. Duplicate copies still count toward totals. Deck lists are bounded to 64 KiB, 100 distinct name and printing combinations, 10,000 total cards, and 1,000 copies per entry.
 - Batch and deck mana curves exclude front-face lands and include zero-cost spells and spells with modal land backs. Format-specific batch legality reports name the cards in each banned, restricted, and not-legal group.
 - `analyze_deck_composition` uses Commander guidelines for Commander and the mana planner’s land estimate with the measured average nonland mana value for other formats. Unknown and tribal strategies use midrange ratios. Lists shorter than 40 cards use the format’s default deck size. The analyzer suggests changes when the count differs by more than two lands.
 - In `analyze_deck_composition`, `1 Lightning Bolt (LEA) 161` requests that exact printing. Different editions are priced separately, and a missing printing remains unresolved. A name that disagrees with the requested printing produces a validation error. The report identifies name-based estimates and unavailable nonfoil USD prices.
@@ -358,10 +358,12 @@ For commander-like workflows, pass `color_identity` when the focus is a theme ra
 The example connects Lightning Bolt to Monastery Swiftspear through prowess. Four copies of each still form one distinct pair.
 
 - `role_counts` counts active copies. Interaction includes counterspells, bounce, targeted removal, damage that can hit creatures or planeswalkers, board wipes and graveyard hate. A copy contributes once to interaction even if it qualifies twice. Other categories can overlap. Engines include potentially repeatable draw, token creation and recursion.
-- `synergy.linked` counts distinct resolved cards with a recognized partner among `synergy.distinct` active cards, including lands. Each entry in `synergy.cards` scores one point per distinct partner in either direction. Copies, printings with the same Oracle ID and multiple interactions with one card do not add points. The report includes up to five partner names per card, reasons and cautions for recognized costs or life loss.
+- `synergy.linked` counts distinct cards with a mechanical link, including lands. A card’s raw score counts distinct linked cards once per Oracle identity. Read `synergizes_with` for examples. The deprecated `partners` alias retains its five-name limit. Commander pairing uses separate eligibility checks under CR 702.124.
+- Use `detail_level: "summary"` for counts, strategies, scores, top links, pricing totals, bracket, warnings and recommendations. It omits inventory rows, cards, sections, quotes, detailed mana sources and color and rarity breakdowns. The default `standard` keeps these fields and shows up to five related cards per row. `full` adds all directed relationships. Each row lists the effects it receives and enables, an evidence category and its scoring weight. Full reports can grow quadratically.
+- Gameplay rows group editions of an Oracle card within the same commander designation. Mixed rows have no single printing price. Use `quotes` for individual costs and `sections` for the submitted lines. The text response shows at most five sample quotes.
 - Oracle text matching covers common effects such as life gain, drawing cards, creature tokens, sacrifice, spellcasting, artifact entry, attacks, extra upkeeps and self-mill. The score measures detected connections. Timing, resource availability and conditional effects can change whether they work in play. A score of zero means no supported interaction was found.
 
-Paste plain text or an Arena, Moxfield or Archidekt text export with one card per line. For example,
+Paste plain text or an Arena, [ManaBox](https://www.manabox.app/guides/decks/import-export/), Moxfield or Archidekt text export with one card per line. For example,
 
 ```text
 Commander
@@ -376,7 +378,9 @@ Maybeboard
 1 Arcane Signet
 ```
 
-`sections` preserves the original rows, quantities, line numbers, tags and annotations for commander, mainboard, sideboard, companion and maybeboard. Only commander and mainboard cards are looked up and counted. A `*CMDR*` flag or `[Commander]` category can mark an individual mainboard entry as a commander. Finish annotations are metadata. Prices remain nonfoil USD estimates.
+`sections` preserves the original rows, quantities, line numbers, tags and annotations for commander, mainboard, sideboard, companion and maybeboard. Only commander and mainboard cards are looked up and counted. A trailing `//COMMANDER`, a `*CMDR*` flag or `[Commander]` category can mark an individual mainboard entry as a commander. Finish annotations are metadata. Prices remain nonfoil USD estimates.
+
+Use `Front / Back` or `Front // Back` for multi-face cards. A front-face retry must match the submitted combined name. A spaced double slash after an exact printing introduces a note. Other ambiguous text remains part of the lookup. Supply `commander_names` for unmarked lists. Contradictory selections fail validation.
 
 A set without a collector number triggers a name lookup and a line-specific diagnostic. Check `diagnostics` and `unresolved` before using the results. If any active cards are missing, `total_cards` counts only analyzed copies, `requested_cards` includes missing copies and `recommendations_omitted` is true.
 
@@ -411,7 +415,7 @@ Pass search results through `filter_commander_additions` before recommending the
 
 Supply up to 25 candidates and a ceiling from 1 to 5. Optional `setup_turns` and `theme_first` refine the estimate. Each candidate is evaluated independently. Check `combined.exceeds_target` before using several accepted additions together. This uses the existing local bracket signals and known pairs. Recheck the complete revised list for legality, bracket and additional combos.
 
-For a complete or oversized Commander list, call `suggest_deck_cuts` with `deck_list`, optional `strategy`, `limit` (1–25) and `keep` (exact names of essential cards, including any additional combo pieces). The heuristic protects leaders, lands, known pairs, finishers and detected key cards. It considers synergy, mana cost, strategy and redundant roles. Higher scores favor removal. It can return fewer candidates than requested. At 100 cards, replace each cut.
+For a complete or oversized Commander list, call `suggest_deck_cuts` with `deck_list`, optional `strategy`, `limit` (1–25) and `keep` (exact names of essential cards, including any additional combo pieces). The heuristic protects leaders, lands, known pairs, finishers and detected key cards. Each selection recomputes links and role counts on the remaining list. Each scarce role costs six points, a lost commander link five and fixing four. Role counts can overlap. Review `impact` for projected counts and `links_lost` before accepting a recommendation. Cuts do not rerun casting simulations, optimize a budget or guarantee bracket eligibility. Higher scores favor removal. It can return fewer candidates than requested. At 100 cards, replace each cut.
 
 #### Compare revisions
 
@@ -455,6 +459,7 @@ Both the planner and `analyze_deck_composition` with `format: "commander"` retur
 - **Allocation** weights each pip by `1 + 1/turn` and converts basics to flexible slots where needed. Choose fixing that covers the indicated groups and untapped requirements. Providing `color_intensity` replaces automatic allocation, with omitted colors weighted at 5. Supplying either land-count input selects the manual land-count path described above.
 - **Source targets** use the smallest count giving at least a 90% chance of drawing the required sources in seven cards plus one draw per turn. This is a planning threshold. Each group shows its most demanding cost, with turn-one untapped needs shown separately. A dual counts toward both colors and once toward their union. Targets can exceed available slots.
 - **Casting** uses 4,096 reproducible simulated draws for complete libraries of 99 cards or 98 with partners. Each probability estimates whether the lands can pay the full printed front cost on curve, assuming the spell is available. A land pays one mana, and a tapped land must be played before the casting turn. The model assumes optimal sequencing and ignores mulligans, ramp, fetching, spending restrictions and alternate costs. It treats spell/land modal cards as available lands and conditional tapped lands as tapped.
+- `conditional_sources` lists lands with excluded opponent-dependent or restricted abilities. Independent abilities remain usable. These checks cover common Oracle wording only. `casting_with_rock` adds a conservative second scenario for simple two-generic-mana noncreature artifacts. It requires two untapped lands and a rock by turn two. From turn three the additional line can use one rock and untapped lands. Life payments are assumed available. No eligible rock produces an empty comparison. Both scenarios use identical seeded library positions for lands.
 - The casting model covers turns 1–7, generic costs, ordinary colored and colorless symbols, and two-color hybrid symbols. Later fixed costs still contribute pip weights. Missing costs, variable costs, snow, Phyrexian and two-brid symbols are skipped. Partial lists show demand and source counts without casting probabilities.
 
 #### Named Commander lands
@@ -480,7 +485,7 @@ The per-copy USD ceilings are $5 for `budget`, $15 for `moderate` (default) and 
 
 ### Deck assessment
 
-`analyze_deck_composition` returns an `assessment` with an archetype, the evidence behind it and four scores. A supplied strategy takes precedence. Otherwise the tool checks known pairs, shared creature types, early creatures, interaction density, ramp and midrange patterns in that order. When none match it reports `unknown` and uses balanced targets.
+`analyze_deck_composition` returns an `assessment` with an archetype, the evidence behind it and four scores. A supplied strategy takes precedence. Otherwise the tool checks known pairs, commander themes with at least three linked cards, shared creature types, early creatures, interaction density, ramp and midrange patterns in that order. When none match it reports `unknown` and uses balanced targets.
 
 The following targets are project heuristics. Each component is rounded to 0–100. Strength is their equally weighted, rounded mean. It measures role coverage and does not predict wins, validate legality or set a Commander bracket.
 
@@ -489,7 +494,9 @@ The following targets are project heuristics. Each component is rounded to 0–1
 | Consistency | Nonland draw or tutor copies divided by a target of 10% of the list, or 15% for control and combo. A copy counts once. |
 | Interaction | Interaction copies divided by a target of 8% for aggro, 10% for combo, 20% for control and 12% otherwise. Both copy targets round up. |
 | Mana | Start at 100 and subtract the absolute land-count error as a percentage of the planner target. Use dedicated lands when the tailored Commander estimate is available. Average with the weakest modeled source coverage when available. |
-| Synergy | Percentage of distinct nonlands with a detected partner or a documented combo pairing. |
+| Synergy | Sum of the best supported weight per distinct nonland divided by distinct nonlands, scaled to 100. Direct, multiplier and catalog pairs earn 1, conditional effects 0.5, broad support 0.25, undetected 0. |
+
+Inspect `assessment.strategies`, `commander_links`, `creature_concentration` and `recognized_nonlands` alongside the scores. A recognized card has a role or a link. Theme confidence is high with three linked examples or one linked example in a commander theme. Confidence describes detected evidence only. Counter distribution, proliferation, tapping, untapping, artifact tokens and type-specific payoffs depend on compatible resources. CR 603.2e requires an actual tap transition. Untapping permits another use if a tap outlet exists. CR 701.34a requires an existing counter. No general timing, replacement ordering, competing resource or anti-synergy solver is implemented.
 
 Scores are `null` for unresolved cards, fuzzy matches, import diagnostics or insufficient size. Constructed lists need at least 60 active copies. Commander and Brawl require 100, Standard Brawl 60, with one or two marked leaders. These are assessment prerequisites only.
 
@@ -507,7 +514,7 @@ With `format: "commander"`, `commander_bracket.floor` is the lowest bracket sugg
 
 The local snapshot follows [Wizards’ December 14, 2026 update](https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-december-14-2026). It contains 59 Game Changers including 12 permanent fast mana cards. Brackets 1–2 allow none, bracket 3 allows three with no permanent fast mana, and bracket 4 allows six including up to three permanent fast mana cards. Exceeding either bracket 4 limit or detecting [mass land denial](https://magic.wizards.com/en/news/announcements/introducing-commander-brackets-beta) suggests bracket 5.
 
-Known two-card pairs and signals of multiple extra turns suggest at least bracket 4. The tool checks six curated pairs and links matches to [Commander Spellbook](https://commanderspellbook.com/). It uses card names and Oracle wording locally. Conditional effects, recurred turns and unlisted combos can change the assessment. Review the evidence and check for guidance updates before relying on the snapshot.
+Known two-card pairs and signals of multiple extra turns suggest at least bracket 4. The tool checks seven curated pairs and links matches to [Commander Spellbook](https://commanderspellbook.com/). It uses card names and Oracle wording locally. Conditional effects, recurred turns and unlisted combos can change the assessment. Review the evidence and check for guidance updates before relying on the snapshot.
 
 ### Collection matching and purchase lists
 
@@ -569,6 +576,10 @@ Windows path: `%APPDATA%/Claude/claude_desktop_config.json`
   }
 }
 ```
+
+## Deck analysis troubleshooting
+
+Tool failures carry a request ID in MCP metadata or the error text. Review line diagnostics, unresolved entries, throttling guidance and incomplete price totals before drawing conclusions. Unexpected exceptions omit raw messages and stacks. An upstream timeout or authorization problem is distinct from an expired MCP session. If the client returns only `-32603`, correlate UTC time and request ID with gateway status, session state, upstream latency and 429s, response bytes, memory, restarts and transport errors. Do not log deck bodies or authorization values. Local tests cannot establish the cause of a hosted failure.
 
 ## Operational Notes
 

@@ -1,6 +1,6 @@
 import type { ScryfallCard } from '../../types/scryfall-api.js';
 import { cardManaCost, cardTypeLine, hasModalLandBack, isFrontFaceLand } from '../../utils/card-faces.js';
-import { castingChances, LAST_TURN, type ManaLand, requirements, SAMPLE_COUNT, sourceTarget, type SpellCost, supplies } from './casting.js';
+import { castingChances, castingWithRock, LAST_TURN, type ManaLand, requirements, SAMPLE_COUNT, sourceTarget, type SpellCost, supplies } from './casting.js';
 
 export interface ManaEntry {
   card: ScryfallCard;
@@ -108,6 +108,30 @@ function castingNote(complete: boolean, trials: number) {
   return `Mana availability in ${trials} simulated hands of seven with a draw each turn, optimal sequencing, no mulligans or ramp. Does not require drawing the spell.`;
 }
 
+function simpleRocks(library: ManaEntry[], identity: string) {
+  return library.flatMap(({ card, quantity }) => {
+    if (cardManaCost(card) !== '{2}' || !/^Artifact(?: —|$)/.test(cardTypeLine(card))) return [];
+    const text = card.oracle_text ?? '';
+    if (/enters tapped|opponent|only if|spend this mana|activate only/i.test(text)) return [];
+    const abilities = text.split('\n').filter(line => /^\{T\}: Add (?:\{[WUBRGC]\}|one mana of any color)/.test(line));
+    const colors = [...printedMana(abilities.join('\n'), identity)].sort((a, b) => a.localeCompare(b)).join('');
+    return colors ? new Array<ManaLand>(quantity).fill({ colors, tapped: false }) : [];
+  }).sort((a, b) => a.colors.localeCompare(b.colors));
+}
+
+function modeledLand(card: ScryfallCard, identity: string, conditional: string[]) {
+  const source = landSource(card, identity);
+  const index = isFrontFaceLand(card) ? 0 : 1;
+  const text = card.card_faces?.[index]?.oracle_text ?? card.oracle_text ?? '';
+  const abilities = text.split('\n').filter(line => /\badd\b/i.test(line));
+  const usable = abilities.filter(line => !/opponent controls|only if you control|spend this mana only|activate only if/i.test(line));
+  const unstable = /if you control no artifacts, sacrifice/i.test(text);
+  if (!unstable && abilities.length === usable.length) return source;
+  conditional.push(card.name);
+  const colors = unstable ? '' : [...printedMana(usable.join('\n'), identity)].sort((a, b) => a.localeCompare(b)).join('');
+  return { ...source, colors };
+}
+
 export function analyzeSources(entries: ManaEntry[]) {
   const commanders = entries.filter(entry => entry.commander);
   const commanderCount = commanders.reduce((sum, entry) => sum + entry.quantity, 0);
@@ -117,26 +141,31 @@ export function analyzeSources(entries: ManaEntry[]) {
   if (commanderCount > 2 || listed > size) return;
   const identity = commanders.flatMap(entry => entry.card.color_identity ?? []).join('');
   const lands: ManaLand[] = [];
+  const conditional_sources: string[] = [];
   for (const { card, quantity } of library) {
     if (!isFrontFaceLand(card) && !hasModalLandBack(card)) continue;
-    const land = landSource(card, identity);
+    const land = modeledLand(card, identity, conditional_sources);
     if (land.colors) lands.push(...new Array<ManaLand>(quantity).fill(land));
   }
   lands.sort((a, b) => a.colors.localeCompare(b.colors) || Number(a.tapped) - Number(b.tapped));
   const { pip_counts, weights, costs, omitted } = spellDemand(entries);
   const complete = listed === size;
   const trials = complete && costs.length ? SAMPLE_COUNT : 0;
+  const rocks = simpleRocks(library, identity);
   const report = {
-    library_size: size, listed, pip_counts, omitted_spells: omitted, land_slots: lands.length,
+    conditional_sources, library_size: size, listed, pip_counts, omitted_spells: omitted, land_slots: lands.length,
     tapped_slots: lands.filter(land => land.tapped).length,
     requirements: sourceNeeds(costs, lands, size),
     trials,
+    modeled_rocks: rocks.length,
+    casting_with_rock: complete ? castingWithRock(size, lands, rocks, costs) : [],
     casting: complete ? castingChances(size, lands, costs) : [],
     assumptions: [
       'Printed front costs on turns 1–7, including commanders. Hybrid symbols split pip weight and accept either color.',
       'Targets give 90% odds of seeing the required sources alone. Turn one needs untapped sources. Overlapping groups share lands.',
-      'Counts use identified mana lands in the submitted list. Modal lands count as lands. Conditional tapped lands are treated as tapped. Fixing restrictions and fetches are not modeled.',
+      'Counts use identified mana lands in the submitted list. Modal lands count as lands. Conditional tapped lands are treated as tapped. Recognized opponent, board and spending-dependent mana abilities are excluded. Other restrictions and fetches are not modeled.',
       castingNote(complete, trials),
+      'Separate rock scenario allows one simple two-mana artifact cast on turn two from two untapped lands. Only untapped lands count for this additional line. Ignores life costs.',
     ],
   };
   return { report, weights };
@@ -150,6 +179,7 @@ export function sourceSummary(report: SourceReport) {
     'Pips: ' + (Object.entries(report.pip_counts).sort(([a], [b]) => a.localeCompare(b)).map(([color, count]) => color + ' ' + count).join(', ') || 'none')
       + `. Skipped ${report.omitted_spells} costs outside the casting model.`,
   ];
+  if (report.conditional_sources.length) lines.push('Restricted or excluded mana: ' + report.conditional_sources.join(', '));
   for (const row of report.requirements) {
     lines.push(`${[...row.colors].join('/')} for ${row.cost} on turn ${row.turn}: ${row.sources} sources (${row.untapped} untapped), target ${row.target}, short ${row.shortfall}.`);
   }

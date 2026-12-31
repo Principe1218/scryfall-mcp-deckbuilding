@@ -13,17 +13,29 @@ export function isCardName(identifier: string): boolean {
 
 export interface CollectionResponse {
   data: ScryfallCard[];
-  not_found?: Array<{ name?: string }>;
+  not_found?: Array<{ name?: string; set?: string; collector_number?: string }>;
+}
+
+export function collectionIdentifier(name: string) {
+  if (!SET_NUMBER.test(name)) return { name };
+  const [set, collector_number] = name.split('/');
+  return { set, collector_number };
+}
+
+function printingKey(item: { set?: string; collector_number?: string }) {
+  if (typeof item.set !== 'string' || typeof item.collector_number !== 'string') return;
+  return (item.set + '/' + item.collector_number).toLowerCase();
 }
 
 // Collection responses can be reordered or incomplete. Only explicit misses
 // permit fuzzy fallback. Ambiguous or unaccounted names still need /named.
 export function matchCollection(names: string[], response: CollectionResponse) {
   const matches = new Map<string, ScryfallCard | null>();
-  const missing = new Set(response.not_found?.map(item => item.name?.trim().toLowerCase()));
+  const missing = new Set(response.not_found?.map(item => printingKey(item) ?? item.name?.trim().toLowerCase()));
   for (const name of names) {
     const key = name.toLowerCase();
-    const candidates = response.data.filter(card =>
+    const byPrinting = SET_NUMBER.test(key);
+    const candidates = response.data.filter(card => byPrinting ? printingKey(card) === key :
       card.name?.toLowerCase() === key || card.card_faces?.some(face => face.name?.toLowerCase() === key));
     if (missing.has(key)) {
       if (candidates.length === 0) matches.set(key, null);

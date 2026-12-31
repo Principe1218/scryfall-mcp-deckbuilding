@@ -11,6 +11,7 @@ export interface DeckCardEntry {
 
 export interface DeckRow extends DeckCardEntry {
   line: number;
+  original?: string;
   set?: string;
   tags: string[];
   annotations: string[];
@@ -44,8 +45,23 @@ function categoryHeading(line: string) {
   return categories.has(label) || categories.has(label.replace(/s$/, '')) ? heading : undefined;
 }
 
+function stripAnnotation(value: string, row: DeckRow) {
+  const comment = value.lastIndexOf(' // ');
+  if (comment >= 0 && /\)\s+\S+$/.test(value.slice(0, comment))) {
+    const note = value.slice(comment + 4).trim();
+    if (note) row.annotations.push(note);
+    value = value.slice(0, comment);
+  }
+  const leader = /\s\/\/(?:commander|cmdr)$/i.exec(value);
+  if (leader) {
+    row.annotations.push('COMMANDER');
+    value = value.slice(0, leader.index);
+  }
+  return value;
+}
+
 function readMetadata(value: string, row: DeckRow) {
-  const tags = value.split(/\s#/);
+  const tags = stripAnnotation(value, row).split(/\s#/);
   row.tags.push(...tags.slice(1).map(tag => tag.trim()).filter(Boolean));
   const name = tags[0].replace(/\s(?:\[([^[\]]+)\]|\*([^*]+)\*)/g, (_, category?: string, flag?: string) => {
     if (category) {
@@ -66,7 +82,7 @@ function readQuantity(value: string, line: number) {
   if (/^(?:1996 World Champion|\+2 Mace)(?:\s|$)/i.test(value)) return { quantity: 1, remainder: value };
   const prefix = /^(\d+)x?\s+/i.exec(value);
   const quantity = prefix ? Number.parseInt(prefix[1], 10) : 1;
-  if (!Number.isSafeInteger(quantity) || quantity < 1 || /^[+-]?\d+(?:\.\d+)?x?$/i.test(value)
+  if (/^\d+x{2,}\s/i.test(value) || !Number.isSafeInteger(quantity) || quantity < 1 || /^[+-]?\d+(?:\.\d+)?x?$/i.test(value)
       || /^(?:[+-]\d+|\d+\.\d+)x?\s/i.test(value)) {
     throw new ValidationError('Line ' + line + ': use a positive safe integer quantity followed by a card name.');
   }
@@ -76,9 +92,11 @@ function readQuantity(value: string, line: number) {
 function parseRow(value: string, line: number): DeckRow {
   const { quantity, remainder } = readQuantity(value, line);
   const row: DeckRow = { line, name: '', quantity, tags: [], annotations: [] };
-  const name = readMetadata(remainder, row);
+  const name = readMetadata(remainder, row).replaceAll(/[‘’]/g, "'");
   const suffix = /\s\(([a-z0-9]+)\)(?:\s+([^\s/]+))?$/i.exec(name);
   row.name = suffix ? name.slice(0, suffix.index).trimEnd() : name;
+  if (!row.name.includes('(')) row.name = row.name.replaceAll(/\s+/g, ' ');
+  row.name = normalizeFaces(row.name);
   if (!row.name || /^[#*]/.test(row.name) || row.name.includes('[')) {
     throw new ValidationError('Line ' + line + ': check the card name and close category tags with ].');
   }
@@ -98,7 +116,7 @@ function rowSection(row: DeckRow, current: Section, prefix?: string): Section {
   if (prefix) return prefixes.get(prefix.toLowerCase()) ?? current;
   // A category on an inactive card must never pull it into the analyzed deck.
   if (current !== 'mainboard') return current;
-  if (row.annotations.some(flag => /^cmdr$/i.test(flag))) return 'commander';
+  if (row.annotations.some(flag => /^(?:cmdr|commander)$/i.test(flag))) return 'commander';
   return row.tags.map(sectionName).find(Boolean) ?? current;
 }
 
@@ -124,7 +142,7 @@ function* deckLines(deckList: string) {
     if (about && /^name\s/i.test(line)) continue;
     about = false;
     if (/^(?:#|\/\/)/.test(line) && !sectionName(line)) continue;
-    yield { line, number: index + 1 };
+    yield { raw, line, number: index + 1 };
   }
 }
 
@@ -132,11 +150,12 @@ export function parseDeckList(deckList: string) {
   const sections: Record<Section, DeckRow[]> = {
     commander: [], mainboard: [], sideboard: [], companion: [], maybeboard: [],
   };
+  const lines = new Map<string, number[]>();
   const diagnostics: { line: number; message: string }[] = [];
   const entries = new Map<string, DeckCardEntry>();
   let current: Section = 'mainboard';
   let category: string | undefined;
-  for (const { line, number } of deckLines(deckList)) {
+  for (const { raw, line, number } of deckLines(deckList)) {
     const header = sectionName(line);
     if (header) {
       current = header;
@@ -150,6 +169,7 @@ export function parseDeckList(deckList: string) {
     }
     const prefix = /^(sb|mb|cmdr|cm):\s*/i.exec(line);
     const row = parseRow(line.slice(prefix?.[0].length ?? 0), number);
+    row.original = raw;
     if (category && !prefix && !row.tags.includes(category)) row.tags.push(category);
     const section = rowSection(row, current, prefix?.[1]);
     sections[section].push(row);
@@ -157,9 +177,13 @@ export function parseDeckList(deckList: string) {
     if (row.set && !row.printing) {
       diagnostics.push({ line: row.line, message: 'Set only. Add a collector number for an exact printing. Using name lookup.' });
     }
+    const key = row.printing ?? row.name;
+    const numbers = lines.get(key) ?? [];
+    numbers.push(number);
+    lines.set(key, numbers);
     mergeEntry(entries, row, section);
   }
-  return { sections, diagnostics, entries: [...entries.values()] };
+  return { sections, diagnostics, lines, entries: [...entries.values()] };
 }
 
 export function parseDeckListEntries(deckList: string) {
@@ -168,9 +192,12 @@ export function parseDeckListEntries(deckList: string) {
 
 export const MAX_DECK_LIST_BYTES = 64 * 1024;
 
+function normalizeFaces(value: string) {
+  return value.split(/\s\/\s|\/{2,}/).map(face => face.trim()).join(' // ');
+}
+
 export function matchesPrintingName(card: ScryfallCard, name: string): boolean {
-  const normalize = (value: string) => value.toLowerCase().replaceAll('’', "'")
-    .split(/\/{2,}/).map(face => face.trim()).join(' // ');
+  const normalize = (value: string) => normalizeFaces(value.toLowerCase().replaceAll('’', "'"));
   const expected = normalize(name);
   return [card, ...card.card_faces ?? []].some(face =>
     normalize(face.name) === expected || (face.printed_name && normalize(face.printed_name) === expected));

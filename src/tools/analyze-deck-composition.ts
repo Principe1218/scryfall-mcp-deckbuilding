@@ -7,7 +7,7 @@ import { analyzeSources, type SourceReport, sourceSummary } from './suggest-mana
 import { estimateFromDeck } from './suggest-mana-base/commander-lands.js';
 import { functionalRoles } from '../utils/card-roles.js';
 import { deckOutput } from '../types/tool-outputs.js';
-import { deckCard, fuzzyWarnings } from '../utils/deck-results.js';
+import { deckCard, fuzzyWarnings, suggestionErrorMessage } from '../utils/deck-results.js';
 import { identifyKeyCards } from './key-cards.js';
 import { ScryfallClient } from '../services/scryfall-client.js';
 import { budgetOptions, type BudgetOptions, deckBudget, type DeckBudget, formatBudget, swapLimit } from './deck-budget.js';
@@ -28,6 +28,7 @@ import {
 } from './batch-card-analysis/fetcher.js';
 
 interface CommanderOptions {
+  detail_level?: string;
   commander_names?: string[];
   setup_turns?: number;
   theme_first?: boolean;
@@ -106,6 +107,8 @@ export class AnalyzeDeckCompositionTool {
     type: 'object' as const,
     properties: {
       ...collectionInputs,
+      detail_level: { type: 'string', enum: ['summary', 'standard', 'full'], default: 'standard',
+        description: 'Summary omits individual card records. Standard preserves legacy fields. Full adds directed mechanical evidence.' },
       commander_names: commanderNamesInput,
       setup_turns: { type: 'integer', minimum: 0, description: 'Typical turns of setup opponents get before they can lose. Use player input.' },
       theme_first: { type: 'boolean', description: 'Player prioritizes a creative theme over winning (Exhibition).' },
@@ -172,6 +175,7 @@ export class AnalyzeDeckCompositionTool {
     if (commanderOptions && format && format !== 'commander') throw new ValidationError('Commander options require Commander format.');
     return {
       ...budgetOptions(params),
+      detail_level: validateOptionalChoice(params.detail_level, 'Detail level', properties.detail_level.enum) ?? 'standard',
       commander_names, setup_turns, theme_first,
       inventory: readCollection(args),
       deck_list: params.deck_list,
@@ -224,7 +228,8 @@ export class AnalyzeDeckCompositionTool {
       
       // Format response
       const report = buildDeckReport(parsed, fetchResult, analysis, params, recommendations);
-      const responseText = this.formatAnalysisResponse(analysis, recommendations, params, {
+      const summary = params.detail_level === 'summary';
+      const responseText = summary ? summaryText(report) : this.formatAnalysisResponse(analysis, recommendations, params, {
         rateLimitError: fetchResult.rateLimitError,
         analyzedCardNames: cardData.size,
         totalCardNames: deckEntries.length,
@@ -232,18 +237,19 @@ export class AnalyzeDeckCompositionTool {
         unresolvedEntries: deckEntries.filter(entry => fetchResult.notFound.includes(entry.printing ?? entry.name)),
         recommendationsOmitted,
       });
-      
+      const collectionText = !summary && collection ? formatCollection(collection) : '';
+
       return {
-        structuredContent: { ...report, ...(collection && { collection }) },
+        structuredContent: { ...projectReport(report, params.detail_level), ...(!summary && collection && { collection }) },
         content: [{
           type: 'text',
-          text: responseText + (collection ? formatCollection(collection) : '') + formatImportNotes(report)
+          text: summary ? responseText : responseText + collectionText + formatImportNotes(report)
         }]
       };
 
     } catch (error) {
       currentRequestSignal()?.throwIfAborted();
-      const text = analysisErrorMessage(error);
+      const text = suggestionErrorMessage(error);
       return { content: [{ type: 'text', text }], isError: true };
     }
   }
@@ -395,7 +401,7 @@ export class AnalyzeDeckCompositionTool {
     }
     
     if (format === 'commander') {
-      recommendations.push(...commanderAdvice(analysis));
+      recommendations.push(...commanderAdvice(analysis, params.detail_level === 'summary'));
     } else {
       this.addBalanceAdvice(analysis, params, recommendations);
     }
@@ -558,9 +564,9 @@ export class AnalyzeDeckCompositionTool {
 
   private formatPricesAndKeyCards(analysis: DeckCompositionAnalysis): string {
     let response = formatBudget(analysis.pricing);
-    const shown = analysis.quotes.filter((card, index) => card.specified || (index < 5 && card.price > 5));
+    const shown = analysis.quotes.filter(card => card.specified || card.price > 5).slice(0, 5);
     if (shown.length > 0) {
-      response += '💰 **Requested printings and top prices over $5 (USD, nonfoil)**\n';
+      response += '💰 **Selected quotes, up to five (USD, nonfoil)**\n';
       for (const card of shown) {
         const source = card.specified ? 'requested printing' : 'name-based estimate';
         const evidence = [source, card.evidence].filter(Boolean).join(' · ');
@@ -584,9 +590,41 @@ export class AnalyzeDeckCompositionTool {
   }
 }
 
-function analysisErrorMessage(error: unknown) {
-  if (error instanceof ValidationError) return `Validation error: ${error.message}`;
-  return `Unexpected error: ${error instanceof Error ? error.message : 'Unknown error occurred'}`;
+interface GameplayCard extends Partial<ReturnType<typeof deckCard>> {
+  name: string;
+  quantity: number;
+  commander: boolean;
+  requested_name: string;
+  resolution: string;
+  confidence: string;
+}
+
+function gameplayCards(entries: DeckCardEntry[], fetch: FetchCardsMapResult, unresolved: string[]) {
+  const resolvedCards = entries.flatMap(entry => {
+    const card = fetch.cards.get(entry.printing ?? entry.name);
+    if (!card) {
+      unresolved.push(deckEntryLabel(entry));
+      return [];
+    }
+    const fuzzy = fetch.fuzzyResolutions.some(row => row.requestedName === entry.name);
+    const exact = entry.printing ? 'printing' : 'exact name';
+    return [{
+      ...deckCard(card), resolution: fuzzy ? 'fuzzy' : exact, confidence: fuzzy ? 'review' : 'exact',
+      requested_name: entry.name, quantity: entry.quantity, commander: !!entry.commander,
+    }];
+  });
+  const grouped = new Map<string, GameplayCard>();
+  for (const card of resolvedCards) {
+    const key = JSON.stringify([card.oracle_id ?? card.name, card.commander]);
+    const previous = grouped.get(key);
+    if (!previous) grouped.set(key, card);
+    else grouped.set(key, { ...previous, quantity: previous.quantity + card.quantity,
+      resolution: 'multiple entries', requested_name: card.name,
+      confidence: [previous.confidence, card.confidence].includes('review') ? 'review' : 'exact',
+      prices: {}, id: undefined, set: undefined, collector_number: undefined, price_fetched_at: undefined,
+      lang: undefined, printed_name: undefined, scryfall_uri: undefined });
+  }
+  return [...grouped.values()];
 }
 
 function buildDeckReport(
@@ -595,20 +633,16 @@ function buildDeckReport(
 ) {
   const { sections, entries, diagnostics } = parsed;
   const unresolved: string[] = [];
-  const cards = entries.flatMap(entry => {
-    const card = fetch.cards.get(entry.printing ?? entry.name);
-    if (!card) {
-      unresolved.push(deckEntryLabel(entry));
-      return [];
-    }
-    return [{ ...deckCard(card), requested_name: entry.name, quantity: entry.quantity, commander: !!entry.commander }];
-  });
+  const cards = gameplayCards(entries, fetch, unresolved);
   for (const row of [...sections.commander, ...sections.mainboard]) {
     if (!fetch.cards.has(row.printing ?? row.name)) {
       diagnostics.push({ line: row.line, message: 'Could not resolve ' + deckEntryLabel(row) + '. Check spelling and printing or retry.' });
     }
   }
   const warnings = fuzzyWarnings(fetch.fuzzyResolutions);
+  if ([...sections.commander, ...sections.mainboard].some(row => row.annotations.some(note => /^(?:f|e|foil|etched)$/i.test(note)))) {
+    warnings.push('Finish annotations retained. Deck pricing uses nonfoil USD only. Verify foil and etched quotes separately.');
+  }
   const sizeWarning = commanderSizeWarning(params.format, analysis.requestedCards);
   if (sizeWarning) warnings.unshift(sizeWarning);
   if (analysis.commanders?.confirmed === false) warnings.push(analysis.commanders.guidance);
@@ -633,6 +667,33 @@ function buildDeckReport(
   };
 }
 
+type DeckReport = ReturnType<typeof buildDeckReport>;
+
+function projectReport(report: DeckReport, detail?: string) {
+  if (detail === 'full') return { ...report, detail_level: 'full' };
+  const summary = detail === 'summary';
+  const rows = summary ? report.synergy.cards.slice(0, 5) : report.synergy.cards;
+  const cards = rows.map(({ relationships, ...row }) => ({
+    ...row, synergizes_with: row.synergizes_with.slice(0, 5), examples_truncated: relationships.length > 5,
+  }));
+  const base = { ...report, detail_level: detail, synergy: { ...report.synergy, cards } };
+  if (!summary) return base;
+  const key_cards = report.key_cards.slice(0, 5).map(row => ({ ...row, reasons: row.reasons.slice(0, 2) }));
+  type Omitted = 'cards' | 'sections' | 'quotes' | 'mana_sources' | 'color_breakdown' | 'rarity_breakdown';
+  const compact: Omit<typeof base, Omitted> & Partial<Pick<typeof base, Omitted>> = { ...base, key_cards };
+  for (const key of ['cards', 'sections', 'quotes', 'mana_sources', 'color_breakdown', 'rarity_breakdown'] as const) {
+    delete compact[key];
+  }
+  return compact;
+}
+
+function summaryText(report: DeckReport) {
+  const strength = report.assessment.strength ?? 'withheld';
+  return report.total_cards + '/' + report.requested_cards + ' resolved. ' + report.assessment.archetype
+    + '. Strength: ' + strength + '. ' + report.assessment.synergy.reason + '\n'
+    + report.warnings.slice(0, 3).join('\n');
+}
+
 function formatImportNotes({ sections, diagnostics }: ReturnType<typeof buildDeckReport>) {
   const notes = diagnostics.map(d => 'Line ' + d.line + ': ' + d.message);
   for (const zone of ['sideboard', 'companion', 'maybeboard'] as const) {
@@ -654,7 +715,7 @@ function countRoles(counts: ReturnType<typeof emptyRoleCounts>, card: ScryfallCa
   if (roles.includes('targeted removal')) counts.removal += quantity;
   if (roles.includes('board wipe')) counts.board_wipes += quantity;
   const damage = roles.includes('direct damage') && /damage to (?:any target|target (?:creature|planeswalker))/i.test(cardOracleText(card));
-  if (damage || roles.some(role => ['counterspell', 'bounce', 'targeted removal', 'board wipe', 'graveyard hate'].includes(role))) {
+  if (damage || roles.some(role => ['counterspell', 'bounce', 'forced sacrifice', 'targeted removal', 'board wipe', 'graveyard hate'].includes(role))) {
     counts.interaction += quantity;
   }
   if (roles.includes('recursion')) counts.recursion += quantity;
@@ -669,7 +730,7 @@ function commanderSizeWarning(format: string | undefined, size: number) {
   return 'Commander deck size: ' + size + '/100 cards including commanders. Check the list before adjusting lands.';
 }
 
-function commanderAdvice(analysis: DeckCompositionAnalysis) {
+function commanderAdvice(analysis: DeckCompositionAnalysis, summary: boolean) {
   const { ramp, draw, removal, board_wipes, protection } = analysis.roles;
   return [
     'Commander guidelines (estimated counts / typical range, adjust for strategy):',
@@ -677,7 +738,7 @@ function commanderAdvice(analysis: DeckCompositionAnalysis) {
     'Board wipes ' + board_wipes + '/2–3, protection ' + protection + '/3–5.',
     analysis.landEstimate?.explanation ?? ('General guideline for playable lands ' + analysis.playableLandSources
       + '/36–38. A tailored estimate needs 100 cards with one marked commander and known mainboard spell mana values.'),
-    ...(analysis.manaSources ? sourceSummary(analysis.manaSources) : []),
+    ...(analysis.manaSources && !summary ? sourceSummary(analysis.manaSources) : []),
   ];
 }
 
@@ -688,10 +749,10 @@ function formatSynergy(analysis: DeckCompositionAnalysis) {
     + ', repeatable engines ' + engines + ', finishers ' + finishers + '.\n';
   const { linked, distinct, cards } = analysis.synergy;
   response += '**Mechanical synergy** — ' + linked + '/' + distinct
-    + ' distinct resolved cards have a potential partner. Scores count distinct partners, including conditional effects.\n';
+    + ' distinct resolved cards have a mechanical link. Scores count distinct linked cards, including conditional effects.\n';
   for (const row of cards.slice(0, 5)) {
     if (!row.score) break;
-    response += '• ' + row.name + ' (' + row.score + ') — ' + row.reasons.join(', ') + '. Examples: ' + row.partners.join(', ');
+    response += '• ' + row.name + ' (' + row.score + ') — ' + row.reasons.join(', ') + '. Examples: ' + row.synergizes_with.slice(0, 5).join(', ');
     if (row.cautions.length) response += '. Check ' + row.cautions.join(', ');
     response += '\n';
   }

@@ -2,12 +2,18 @@ import { expect, it } from 'vitest';
 import { AnalyzeDeckCompositionTool } from '../src/tools/analyze-deck-composition.js';
 import { FindSynergisticCardsTool } from '../src/tools/find-synergistic-cards.js';
 import type { ScryfallCard } from '../src/types/scryfall-api.js';
-import { cardRoles } from '../src/utils/card-roles.js';
+import { cardRoles, rulesText } from '../src/utils/card-roles.js';
 
 function card(name: string, oracle_text: string, type_line = 'Enchantment') {
   return { name, id: name, oracle_text, type_line, cmc: 2, prices: {}, rarity: 'common',
     legalities: { commander: 'legal' }, color_identity: [] } as unknown as ScryfallCard;
 }
+
+it('removes only spaces immediately before newlines after stripping reminder text', () => {
+  const gap = ' '.repeat(16_000);
+  const text = 'A' + gap + 'B\t  (Reminder)' + gap + '\n  \nC  ';
+  expect(rulesText(card('Source', text))).toBe('a' + gap + 'b\t\n\nc  ');
+});
 
 it.each([
   ['Return target nonland permanent to its owner’s hand.', 'bounce'],

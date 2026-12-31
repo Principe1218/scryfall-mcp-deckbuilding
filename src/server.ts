@@ -185,21 +185,16 @@ export class ScryfallMCPServer {
         if (result.isError) {
           ErrorMonitor.trackError("TOOL_RESULT_ERROR", requestId);
           mcpLogger.info({ requestId, toolName: name, phase: "error" }, "Tool returned an error");
-        } else {
-          mcpLogger.toolComplete(requestId, name);
+          return { ...result, _meta: { ...result._meta, requestId } };
         }
+        mcpLogger.toolComplete(requestId, name);
         return result;
       } catch (error) {
         // Caller cancellation ends the request without a tool failure.
         if (extra?.signal?.aborted && error === extra.signal.reason) throw error;
-        const toolError =
-          error instanceof Error
-            ? new ToolExecutionError(name, error, undefined, requestId)
-            : wrapError(error, `Tool execution: ${name}`, requestId);
-
-        ErrorMonitor.trackError(toolError.code, requestId);
-        mcpLogger.toolError(requestId, name, toolError);
-        throw toolError;
+        ErrorMonitor.trackError('TOOL_EXECUTION_ERROR', requestId);
+        mcpLogger.error({ requestId, toolName: name }, 'Tool execution failed');
+        return { isError: true, content: [{ type: 'text' as const, text: 'Internal processing failure. Request ID: ' + requestId }] };
       }
     });
 
