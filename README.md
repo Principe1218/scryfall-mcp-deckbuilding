@@ -146,9 +146,14 @@ The current ChatGPT-facing widget is `show_card_search`, which returns concise `
 
 ### Install
 
+Use a SHA-256 checkout URL or local path for this version. If you already have the
+checkout, run `git submodule update --init .agent-standards` before starting Codex.
+Git must support SHA-256 and check out symbolic links for `AGENTS.md` and
+`agent-rules/` to resolve. Keep the project guide in the root `REPOSITORY.md`.
+
 ```bash
-git clone https://github.com/bmurdock/scryfall-mcp.git
-cd scryfall-mcp
+git clone --recurse-submodules <sha256-repository-url> scryfall-mcp-deckbuilding
+cd scryfall-mcp-deckbuilding
 npm install
 cp .env.example .env
 ```
