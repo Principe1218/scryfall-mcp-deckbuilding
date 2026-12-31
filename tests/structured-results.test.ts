@@ -59,6 +59,7 @@ describe('structured tool results through the MCP SDK', () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllGlobals();
     await client.close();
     await server.sdkServer.close();
     await server.appServer.destroy();
@@ -183,7 +184,14 @@ describe('structured tool results through the MCP SDK', () => {
 
   it('advertises schemas, validates successful and empty results, and preserves tool errors', async () => {
     const { tools } = await client.listTools();
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ next: null, results: { included: [], almostIncluded: [] } })));
+    const commanderList = 'Commander\nAdrix and Nev, Twincasters (SLD) 1544\nDeck\n99 Lightning Bolt';
     const cases = [
+      ['validate_deck_legality', { deck_list: '60 Lightning Bolt', format: 'modern' }, { status: 'illegal' }],
+      ['find_deck_combos', { deck_list: commanderList, share_with_spellbook: true }, { included: [], almost: [] }],
+      ['filter_commander_additions', { deck_list: commanderList, candidates: ['Lightning Bolt'], target_bracket: 3 }, { recommendations: [] }],
+      ['suggest_deck_cuts', { deck_list: commanderList }, { excess: 0 }],
+      ['compare_decks', { before: 'Lightning Bolt', after: '2 Lightning Bolt', format: 'modern' }, { delta: { cards: 1 } }],
       ['analyze_deck_composition', { deck_list: '2 Lightning Bolt (M11) 149 #Burn' }, {
         assessment: { strength: null, interaction: { score: null } },
         role_counts: { interaction: 2 },

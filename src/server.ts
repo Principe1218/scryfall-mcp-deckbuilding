@@ -46,6 +46,7 @@ import { FindSynergisticCardsTool } from "./tools/find-synergistic-cards.js";
 import { BatchCardAnalysisTool } from "./tools/batch-card-analysis.js";
 import { ValidateBrawlCommanderTool } from "./tools/validate-brawl-commander.js";
 import { BuildScryfallQueryTool } from "./tools/build-scryfall-query.js";
+import { deckReviewTools } from "./tools/deck-review/index.js";
 import { AnalyzeDeckCompositionTool } from "./tools/analyze-deck-composition.js";
 import { SuggestManaBaseTool } from "./tools/suggest-mana-base.js";
 import { ShowCardSearchTool } from "./tools/show-card-search.js";
@@ -123,6 +124,7 @@ export class ScryfallMCPServer {
       new ValidateBrawlCommanderTool(this.scryfallClient),
       new BuildScryfallQueryTool(this.scryfallClient),
       new AnalyzeDeckCompositionTool(this.scryfallClient),
+      ...deckReviewTools(this.scryfallClient),
       new SuggestManaBaseTool(this.scryfallClient),
       new ShowCardSearchTool(this.scryfallClient),
     ]);

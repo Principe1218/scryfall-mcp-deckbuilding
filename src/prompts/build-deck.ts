@@ -231,6 +231,7 @@ ${budget === 'high-end' || budget === 'no-limit' ? '- Premium upgrades and optim
 - Hybrid strategies
 
 ## Additional Requirements
+- Run validate_deck_legality on the final list. Resolve violations and disclose any remaining unknowns.
 - Verify each recommended card is legal in ${format}, or explicitly mark it unverified
 - Provide specific card names, not just categories
 - Include reasoning for each major deck building decision
@@ -246,6 +247,9 @@ ${format === 'commander' ? `
 ## Commander-Specific Considerations
 - Mark each commander under Commander, then use Deck for the mainboard. Never recommend cutting a commander or partner.
 - Check analyze_deck_composition for protected cards and the estimated bracket. Confirm ambiguous commanders before cuts.
+- For a target bracket, run filter_commander_additions with the active list before recommending changes. Check combined additions and reassess the final deck.
+- Use suggest_deck_cuts for complete or oversized lists. Preserve essential cards with keep. Use compare_decks to explain a revision.
+- Only use find_deck_combos if the user explicitly agrees to share active names, quantities and leaders with Commander Spellbook. Credit its links and protect combo pieces.
 - Political implications and threat assessment
 - Multiplayer dynamics
 - Casual vs competitive builds

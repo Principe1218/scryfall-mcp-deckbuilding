@@ -6,7 +6,7 @@ The project currently supports:
 
 - `stdio` as the primary transport for local MCP clients
 - local-first Streamable HTTP via `src/http.ts`
-- 15 MCP tools, 3 resources, and 2 prompts
+- 20 MCP tools, 3 resources, and 2 prompts
 
 ## What It Exposes
 
@@ -27,10 +27,15 @@ The project currently supports:
 - `analyze_deck_composition`: Evaluate deck lists for curve, colors, structural issues and likely key cards.
 - `suggest_mana_base`: Recommend land counts and fixing packages from color requirements.
 - `show_card_search`: Render a ChatGPT Apps widget for visual Scryfall card search results.
+- `validate_deck_legality` checks the deck, command zone and sideboard against the format.
+- `find_deck_combos` checks a deck against Commander Spellbook with the user's consent.
+- `filter_commander_additions` screens proposed changes against a target bracket.
+- `suggest_deck_cuts` ranks potential cuts while protecting leaders and essential cards.
+- `compare_decks` reports card changes and differences in cost, mana, scores and bracket.
 
 ### Structured results
 
-All 15 tools advertise `outputSchema` through `tools/list` and return `structuredContent` alongside text on success. Check `isError` first. A valid search with no matches returns an empty list.
+All 20 tools advertise `outputSchema` through `tools/list` and return `structuredContent` alongside text on success. Check `isError` first. A valid search with no matches returns an empty list.
 
 Omit optional inputs to use their defaults. Explicit `null`, invalid types and blank enum values return a tool error without `structuredContent`. For `random_card` and `search_sets`, omitting `arguments` is equivalent to passing `{}`. Other tools require at least one input.
 
@@ -369,6 +374,43 @@ Maybeboard
 `sections` preserves the original rows, quantities, line numbers, tags and annotations for commander, mainboard, sideboard, companion and maybeboard. Only commander and mainboard cards are looked up and counted. A `*CMDR*` flag or `[Commander]` category can mark an individual mainboard entry as a commander. Finish annotations are metadata. Prices remain nonfoil USD estimates.
 
 A set without a collector number triggers a name lookup and a line-specific diagnostic. Check `diagnostics` and `unresolved` before using the results. If any active cards are missing, `total_cards` counts only analyzed copies, `requested_cards` includes missing copies and `recommendations_omitted` is true.
+
+### Deck review
+
+Use the same text exports as deck analysis. Mark each commander under `Commander` and start the mainboard with `Deck`. The Commander review tools also accept `commander_names` for unmarked active cards. Resolve any ambiguous leader before suggesting changes. Exact review accepts up to 150 entries and 64 KiB per list. Comparison inherits the composition limit of 100 distinct entries per list.
+
+#### Check legality
+
+Call `validate_deck_legality` with `deck_list` and `format`. Supported formats are `commander`, `brawl`, `standardbrawl`, `standard`, `modern`, `pioneer`, `legacy` and `vintage`. Brawl uses 100 cards and Standard Brawl uses 60. Use section headings for Brawl leaders.
+
+The result includes `active_cards`, `violations` and `unknown`. A definite violation makes the status `illegal`. Otherwise unresolved checks make it `indeterminate`. A `legal` result covers the implemented checks only. These include Scryfall format status, size, restricted cards, copy limits across printings, basic lands, recognized Oracle copy exceptions, leader eligibility and color identity. Sideboard and companion cards count toward constructed copy limits. Maybeboard cards are ignored. Companion conditions, pregame choices, exceptional deck construction rules and event or Arena availability may require manual review.
+
+#### Find combos
+
+Only when the player requests the lookup and explicitly consents, call `find_deck_combos` with `deck_list` and `share_with_spellbook: true`. The server sends canonical active names, quantities and commander designations to [Commander Spellbook](https://commanderspellbook.com/) in one POST. It omits list annotations, inactive sections, printing metadata and prices. Other tools never call Spellbook.
+
+The first page covers up to 25 variants. `included` and `almost` use catalog status `OK` and local card checks. Inspect missing pieces, mana, starting zones, prerequisites, steps, effects and the infinite-effect flag. A match does not establish that the combo is playable in the current game. Check `skipped` and `truncated` before drawing conclusions. Credit Commander Spellbook and link each reported combo. Follow the [terms for tool results](https://commanderspellbook.com/terms/). See the [API schema](https://backend.commanderspellbook.com/schema/).
+
+#### Screen changes and suggest cuts
+
+Pass search results through `filter_commander_additions` before recommending them for a bracket. For example, the following partial list screens two alternatives for one slot.
+
+```json
+{
+  "deck_list": "Commander\nTalrand, Sky Summoner\nDeck\n35 Island\nOpt",
+  "replace": "Opt",
+  "candidates": ["Ponder", "Rhystic Study"],
+  "target_bracket": 2
+}
+```
+
+Supply up to 25 candidates and a ceiling from 1 to 5. Optional `setup_turns` and `theme_first` refine the estimate. Each candidate is evaluated independently. Check `combined.exceeds_target` before using several accepted additions together. This uses the existing local bracket signals and known pairs. Recheck the complete revised list for legality, bracket and additional combos.
+
+For a complete or oversized Commander list, call `suggest_deck_cuts` with `deck_list`, optional `strategy`, `limit` (1–25) and `keep` (exact names of essential cards, including any additional combo pieces). The heuristic protects leaders, lands, known pairs, finishers and detected key cards. It considers synergy, mana cost, strategy and redundant roles. Higher scores favor removal. It can return fewer candidates than requested. At 100 cards, replace each cut.
+
+#### Compare revisions
+
+Pass two lists as `before` and `after` with the same `format` to `compare_decks`. Mark commanders in each list. The tool groups active cards across printings, separates command-zone changes and reports after-minus-before differences. Review the score explanations and provisional flags. A missing price on either side makes the USD difference null. Validate legality separately.
 
 ### Commander context
 

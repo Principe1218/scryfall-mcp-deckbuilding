@@ -1,7 +1,7 @@
 # Scryfall MCP deckbuilding handoff
 
 **Original roadmap closed at `b4b03a6`.** All planned features through P3A are on `main`.
-Pricing covers current quotes only. The [stabilization audit](#stabilization-audit) is in progress.
+Pricing covers current quotes only. See the [stabilization audit](#stabilization-audit) and [deck review](README.md#deck-review).
 
 Start with [AGENTS.md](AGENTS.md), [REPOSITORY.md](REPOSITORY.md) and the applicable files in [agent-rules](agent-rules/). Check `git status -sb` and recent commits. The [README](README.md#commander-context) describes the current user-facing contracts. Read [SCRYFALL_COMPLIANCE.md](SCRYFALL_COMPLIANCE.md) before changing upstream requests.
 
@@ -19,20 +19,24 @@ Start with [AGENTS.md](AGENTS.md), [REPOSITORY.md](REPOSITORY.md) and the applic
 | P3A | `e4c4903` | ManaBox and Moxfield collection matching, owned-only filters and missing-copy purchase lists. |
 | P3A | `08b3fb0` | Optional official rulings with caching and rate-limit handling. |
 
+### P4 deck review
+
+The five tools in [deck-review](src/tools/deck-review/index.ts) add legality checks, opt-in Commander Spellbook lookup, bracket screening, protected cuts and revision comparisons. The [behavior tests](tests/deck-review.test.ts) use synthetic data. Keep Spellbook calls user-initiated and separate from local bracket estimates. Check both independent and combined additions. Pass extra combo pieces through `keep`.
+
 ### Contracts to preserve
 
 - Only commanders and mainboard cards count toward composition. Keep sideboard, companion and maybeboard rows available. Distinguish missing cards from missing prices. Incomplete card resolution suppresses recommendations.
 - Use either `commander` or `commander_names`. Commander suggestions validate leaders and pairs and derive combined colors in WUBRG order. Explicit colors can narrow the identity.
 - Commander alternatives require all leaders. Protect each across printings and preserve both query and local identity checks. Uncertain designations suppress role swaps.
 - Keep `content` and `structuredContent` consistent. Update [output schemas](src/types/tool-outputs.ts) and [SDK contract tests](tests/structured-results.test.ts) together. Tool errors use `isError`. Empty successful searches remain valid.
-- The current role and synergy logic is heuristic. Commander ranges are guidelines. Combo candidates are unverified. A successful query test only confirms a result count.
+- The current role and synergy logic is heuristic. Commander ranges are guidelines. Synergy candidates are unverified. Spellbook results identify catalog matches with prerequisites. A successful query test only confirms a result count.
 
 ## Stabilization audit
 
 ### Input validation and MCP contracts — resolved
 
 The first pass at `b4b03a6` identified three issues. The [SDK regression suite](tests/structured-results.test.ts)
-now checks the following behavior against all 15 tools in [the registry](src/server.ts).
+now checks the following behavior against all 20 tools in [the registry](src/server.ts).
 
 - Invalid batch formats, including false, zero, null and blank strings, fail before card lookup.
   The client receives a tool error without structured content and can continue using the session.
