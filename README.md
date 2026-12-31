@@ -152,7 +152,7 @@ Git must support SHA-256 and check out symbolic links for `AGENTS.md` and
 `agent-rules/` to resolve. Keep the project guide in the root `REPOSITORY.md`.
 
 ```bash
-git clone --recurse-submodules <sha256-repository-url> scryfall-mcp-deckbuilding
+git clone --recurse-submodules https://github.com/Principe1218/scryfall-mcp-deckbuilding.git scryfall-mcp-deckbuilding
 cd scryfall-mcp-deckbuilding
 npm install
 cp .env.example .env
