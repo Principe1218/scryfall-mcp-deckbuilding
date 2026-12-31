@@ -1,12 +1,14 @@
 import { collectionInputs, formatOwnership, readCollection, ownership, type Inventory } from '../utils/collection.js';
 import { commanderContext, commanderInput, fitsIdentity, identityOf, normalizeColorIdentity } from '../utils/commander.js';
+import { commanderNamesInput, validateCommanderNames } from './deck-commanders.js';
+import { matchesPrintingName } from './deck-list.js';
 import { alternativesOutput } from '../types/tool-outputs.js';
 import { deckCard } from '../utils/deck-results.js';
 import type { ToolResponse } from '../types/mcp-registry.js';
 import { functionalRoles, rankAlternatives, roles, type CardRole } from '../utils/card-roles.js';
 import { cardManaValue, cardTypeLine, extractPrimaryCardType } from '../utils/card-faces.js';
 import { ScryfallClient } from '../services/scryfall-client.js';
-import { validateCount } from '../utils/validators.js';
+import { validateCount, validateOptionalChoice } from '../utils/validators.js';
 import { ValidationError, ScryfallAPIError } from '../types/mcp-types.js';
 import { formatPriceEvidence, formatSearchResultsAsText } from '../utils/formatters.js';
 import { resolveCardName } from '../services/card-lookup.js';
@@ -15,6 +17,7 @@ import { normalizeLowercaseString, normalizeTrimmedString } from '../utils/input
 import { excludeLogicalCardFromQuery, isSameLogicalCard } from '../utils/card-identity.js';
 
 interface SearchAlternativesInput {
+  commander_names?: string[];
   color_identity?: string;
   target_card: string;
   direction: string;
@@ -31,14 +34,16 @@ interface SearchAlternativesInput {
 export class SearchAlternativesTool {
   readonly outputSchema = alternativesOutput;
   readonly name = 'search_alternatives';
-  readonly description = 'Find role, price, type, and mana-value heuristic candidates; not verified functional upgrades';
+  readonly description = 'Find role, price, type, and mana-value heuristic candidates; not verified functional upgrades. Commander requires commander or commander_names for all leaders. Confirm missing names before searching. Never target a commander or partner.';
 
   readonly inputSchema = {
     type: 'object' as const,
     properties: {
       ...collectionInputs,
       commander: commanderInput,
-      color_identity: { type: 'string', description: 'Allowed deck colors, e.g. BR, Rakdos or colorless. Commander defaults to target identity without a commander.' },
+      commander_names: { ...commanderNamesInput, description: commanderNamesInput.description
+        + ' Protects targets only. Supply color_identity for combined partner colors.' },
+      color_identity: { type: 'string', description: 'Allowed deck colors, e.g. BR, Rakdos or colorless. Colors alone cannot identify commanders.' },
       target_card: {
         type: 'string',
         description: 'Card to find alternatives for'
@@ -76,7 +81,9 @@ export class SearchAlternativesTool {
         description: 'Number of alternatives to return'
       }
     },
-    required: ['target_card', 'direction']
+    required: ['target_card', 'direction'],
+    if: { required: ['format'], properties: { format: { const: 'commander' } } },
+    then: { anyOf: [{ required: ['commander'] }, { required: ['commander_names'] }] }
   };
 
   constructor(private readonly scryfallClient: ScryfallClient) {}
@@ -86,6 +93,7 @@ export class SearchAlternativesTool {
    */
   private validateParams(args: unknown): {
     inventory?: Inventory;
+    commander_names?: string[];
     color_identity?: string;
     target_card: string;
     direction: string;
@@ -119,17 +127,15 @@ export class SearchAlternativesTool {
       throw new ValidationError(`Direction must be one of: ${validDirections.join(', ')}`);
     }
 
-    if (normalizedFormat) {
-      const validFormats = ['standard', 'modern', 'legacy', 'vintage', 'commander', 'pioneer'];
-      if (typeof normalizedFormat !== 'string' || !validFormats.includes(normalizedFormat)) {
-        throw new ValidationError(`Format must be one of: ${validFormats.join(', ')}`);
-      }
-    }
+    const commander_names = validateCommanderNames(params.commander_names);
+    const format = validateOptionalChoice(normalizedFormat, 'Format', this.inputSchema.properties.format.enum)
+      ?? (commander_names ? 'commander' : undefined);
+    if (commander_names && format !== 'commander') throw new ValidationError('Commander names require Commander format.');
 
     validatePriceBound(params.max_price, 'Max');
     validatePriceBound(params.min_price, 'Min');
 
-    const preserveFunction = params.preserve_function ?? true;
+    const { preserve_function: preserveFunction = this.inputSchema.properties.preserve_function.default } = params;
     if (typeof preserveFunction !== 'boolean') {
       throw new ValidationError('Preserve function must be a boolean');
     }
@@ -137,10 +143,11 @@ export class SearchAlternativesTool {
     const limit = validateCount(params.limit, 'Limit', this.inputSchema.properties.limit);
 
     return {
+      commander_names,
       target_card: normalizedTargetCard,
       color_identity: identity,
       direction: normalizedDirection,
-      format: typeof normalizedFormat === 'string' ? normalizedFormat : undefined,
+      format,
       max_price: params.max_price,
       min_price: params.min_price,
       preserve_function: preserveFunction,
@@ -154,12 +161,19 @@ export class SearchAlternativesTool {
       const inventory = readCollection(args);
       const context = await commanderContext(this.scryfallClient, args, 'search');
       const params = this.validateParams(context.args);
+      if (params.format === 'commander' && !context.card && !params.commander_names) {
+        throw new ValidationError('Commander searches require commander or commander_names. Confirm all commanders before suggesting replacements.');
+      }
       params.inventory = inventory;
 
       const resolution = await this.resolveTarget(params.target_card);
       if (!resolution) {
         const text = `Target card not found: "${params.target_card}". Please check the card name.`;
         return { content: [{ type: 'text', text }], isError: true };
+      }
+      if ((context.card && isSameLogicalCard(context.card, resolution.card))
+        || params.commander_names?.some(name => matchesPrintingName(resolution.card, name))) {
+        throw new ValidationError('The designated commander is protected. Choose a mainboard card for replacement.');
       }
       if (params.format === 'commander') params.color_identity ??= identityOf(resolution.card);
       return await this.searchCandidates(params, resolution);

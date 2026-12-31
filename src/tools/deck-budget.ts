@@ -59,13 +59,18 @@ function collectQuotes(entries: DeckCardEntry[], cards: Map<string, ScryfallCard
   return { priced, missing, unresolved };
 }
 
-type Options = ReturnType<typeof budgetOptions> & { format?: string; inventory?: Inventory };
+type Options = ReturnType<typeof budgetOptions> & { format?: string; inventory?: Inventory; reprintsOnly?: boolean };
 
 function swapTargets(priced: PricedEntry[], options: Options, overBudget: boolean) {
   const exceeds = (row: PricedEntry) => row.cents / 100 > (options.max_card_price ?? Infinity);
   return priced.filter(row => exceeds(row) || overBudget)
     .sort((a, b) => Number(exceeds(b)) - Number(exceeds(a)) || b.cents * b.quantity - a.cents * a.quantity)
     .slice(0, options.swap_limit);
+}
+
+function noSwapReason(name: string, reprintsOnly?: boolean) {
+  if (reprintsOnly) return 'No cheaper printing for ' + name + '. Confirm commanders before replacements.';
+  return 'No qualifying cheaper printing or role match found for ' + name + '.';
 }
 
 async function findSwaps(client: ScryfallClient, targets: PricedEntry[], entries: DeckCardEntry[],
@@ -83,9 +88,9 @@ async function findSwaps(client: ScryfallClient, targets: PricedEntry[], entries
   try {
     for (const target of targets) {
       if (excess <= 0 && target.cents / 100 <= (options.max_card_price ?? Infinity)) break;
-      const match = await cheaperSwap(client, target, options.format as MagicFormat, leaders, occupied, options.max_card_price, options.inventory);
+      const match = await cheaperSwap(client, target, options.format as MagicFormat, leaders, occupied, options);
       if (!match) {
-        notes.push('No qualifying cheaper printing or role match found for ' + target.card.name + '.');
+        notes.push(noSwapReason(target.card.name, options.reprintsOnly));
         continue;
       }
       swaps.push(match.swap);

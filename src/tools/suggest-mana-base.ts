@@ -7,7 +7,7 @@ import type { ScryfallClient } from '../services/scryfall-client.js';
 import { commanderContext, commanderInput } from '../utils/commander.js';
 import { manaOutput } from '../types/tool-outputs.js';
 import { defaultDeckSize } from '../utils/deck-size.js';
-import { validateCount } from '../utils/validators.js';
+import { validateCount, validateOptionalChoice } from '../utils/validators.js';
 import { ValidationError } from '../types/mcp-types.js';
 import { formatManaBaseResponse, manaAdvice, sourceAdvice } from './suggest-mana-base/formatter.js';
 import {
@@ -194,17 +194,9 @@ export class SuggestManaBaseTool {
     this.validateAverage(params.average_cmc);
     if (normalizedColors) this.validateIntensity(params.color_intensity, normalizedColors);
 
-    const strategy = (typeof normalizedStrategy === 'string' ? normalizedStrategy : undefined) || 'midrange';
-    const validStrategies = this.inputSchema.properties.strategy.enum;
-    if (!validStrategies.includes(strategy)) {
-      throw new ValidationError(`Strategy must be one of: ${validStrategies.join(', ')}`);
-    }
-
-    const budget = (typeof normalizedBudget === 'string' ? normalizedBudget : undefined) || 'moderate';
-    const validBudgets = this.inputSchema.properties.budget.enum;
-    if (!validBudgets.includes(budget)) {
-      throw new ValidationError(`Budget must be one of: ${validBudgets.join(', ')}`);
-    }
+    const { strategy, budget } = this.inputSchema.properties;
+    const selectedStrategy = validateOptionalChoice(normalizedStrategy, 'Strategy', strategy.enum) ?? strategy.default;
+    const selectedBudget = validateOptionalChoice(normalizedBudget, 'Budget', budget.enum) ?? budget.default;
 
     return {
       ...validateLandOptions(params, format),
@@ -212,13 +204,13 @@ export class SuggestManaBaseTool {
       deck_size: deckSize,
       deck_list: validateManaList(params.deck_list, format, deckSize),
       format,
-      strategy,
+      strategy: selectedStrategy,
       average_cmc: params.average_cmc,
       cheap_draw_ramp_count: params.cheap_draw_ramp_count === undefined ? undefined
         : validateCount(params.cheap_draw_ramp_count, 'Cheap draw/ramp count', {
           ...this.inputSchema.properties.cheap_draw_ramp_count, default: 0,
         }),
-      budget,
+      budget: selectedBudget,
       color_intensity: params.color_intensity,
       special_requirements: this.validateRequirements(params.special_requirements)
     };

@@ -4,6 +4,7 @@ import { ScryfallClient } from '../services/scryfall-client.js';
 import { currentRequestSignal } from '../services/request-context.js';
 import { RateLimitError, ValidationError, BatchCardAnalysisParams } from '../types/mcp-types.js';
 import { MagicFormat } from '../types/scryfall-api.js';
+import { validateOptionalChoice } from '../utils/validators.js';
 import { normalizeLowercaseString, normalizeStringArray } from '../utils/input-normalization.js';
 import {
   type BatchMetrics,
@@ -94,20 +95,11 @@ export class BatchCardAnalysisTool {
       throw new ValidationError(`Analysis type must be one of: ${validAnalysisTypes.join(', ')}`);
     }
 
-    if (normalizedFormat) {
-      const validFormats = ['standard', 'modern', 'legacy', 'vintage', 'commander', 'pioneer'];
-      if (typeof normalizedFormat !== 'string' || !validFormats.includes(normalizedFormat)) {
-        throw new ValidationError(`Format must be one of: ${validFormats.join(', ')}`);
-      }
-    }
+    const { properties } = this.inputSchema;
+    const format = validateOptionalChoice(normalizedFormat, 'Format', properties.format.enum);
+    const currency = validateOptionalChoice(normalizedCurrency, 'Currency', properties.currency.enum) ?? properties.currency.default;
 
-    const currency = (typeof normalizedCurrency === 'string' ? normalizedCurrency : undefined) || 'usd';
-    const validCurrencies = ['usd', 'eur', 'tix'];
-    if (!validCurrencies.includes(currency)) {
-      throw new ValidationError(`Currency must be one of: ${validCurrencies.join(', ')}`);
-    }
-
-    const includeSuggestions = params.include_suggestions ?? false;
+    const { include_suggestions: includeSuggestions = properties.include_suggestions.default } = params;
     if (typeof includeSuggestions !== 'boolean') {
       throw new ValidationError('Include suggestions must be a boolean');
     }
@@ -115,7 +107,7 @@ export class BatchCardAnalysisTool {
     return {
       card_list: normalizedCardList.map((card: string) => card.trim()),
       analysis_type: normalizedAnalysisType as ValidatedBatchCardAnalysisParams['analysis_type'],
-      format: normalizedFormat as MagicFormat | undefined,
+      format: format as MagicFormat | undefined,
       currency: currency as ValidatedBatchCardAnalysisParams['currency'],
       include_suggestions: includeSuggestions
     };

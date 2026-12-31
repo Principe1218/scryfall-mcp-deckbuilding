@@ -1,6 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createConfiguredServer } from '../src/server.js';
 import type { ScryfallCard } from '../src/types/scryfall-api.js';
 
@@ -28,14 +28,16 @@ const reversible = {
 };
 
 describe('structured tool results through the MCP SDK', () => {
+  const getCard = vi.fn(async ({ lang, identifier }: { lang?: string; identifier: string }) =>
+    identifier === 'sld/1544' ? reversible : lang === 'de' ? translated : bolt);
   let client: Client;
   let server: ReturnType<typeof createConfiguredServer>;
 
   beforeEach(async () => {
+    getCard.mockClear();
     server = createConfiguredServer();
     Object.assign((server.appServer as unknown as { scryfallClient: object }).scryfallClient, {
-      getCard: async ({ lang, identifier }: { lang?: string; identifier: string }) =>
-        identifier === 'sld/1544' ? reversible : lang === 'de' ? translated : bolt,
+      getCard,
       getRulings: async (id: string) => ({
         url: 'https://api.scryfall.com/cards/' + id + '/rulings', has_more: false,
         entries: [{ source: 'wotc', published_at: '2025-01-01', comment: 'Example ruling.' }],
@@ -59,6 +61,47 @@ describe('structured tool results through the MCP SDK', () => {
     await client.close();
     await server.sdkServer.close();
     await server.appServer.destroy();
+  });
+
+  it('treats omitted arguments as an empty object and still requires mandatory inputs', async () => {
+    const { tools } = await client.listTools();
+    for (const { name } of tools) {
+      const result = await client.callTool({ name });
+      if (name === 'random_card' || name === 'search_sets') {
+        expect(result.isError, name).toBeFalsy();
+        expect(result.structuredContent, name).toEqual((await client.callTool({ name, arguments: {} })).structuredContent);
+      } else {
+        expect(result.isError, name).toBe(true);
+        expect(result.structuredContent, name).toBeUndefined();
+      }
+    }
+  });
+
+  it('requires names for Commander alternatives even with a color identity', async () => {
+    const { tools } = await client.listTools();
+    const schema = tools.find(tool => tool.name === 'search_alternatives')?.inputSchema;
+    expect(schema).toMatchObject({
+      if: { required: ['format'], properties: { format: { const: 'commander' } } },
+      then: { anyOf: [{ required: ['commander'] }, { required: ['commander_names'] }] },
+    });
+    const result = await client.callTool({ name: 'search_alternatives', arguments: {
+      target_card: bolt.name, direction: 'similar', format: 'commander', color_identity: 'R',
+    } });
+    expect(result.isError).toBe(true);
+    expect(result.content).toMatchObject([{ text: expect.stringContaining('commander_names') }]);
+    expect(getCard).not.toHaveBeenCalled();
+  });
+
+  it('rejects falsy batch formats before card lookup', async () => {
+    await client.listTools();
+    for (const format of [false, 0, null, '', '  ']) {
+      const result = await client.callTool({ name: 'batch_card_analysis', arguments: {
+        card_list: [bolt.name], analysis_type: 'prices', format,
+      } });
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toBeUndefined();
+    }
+    expect(getCard).not.toHaveBeenCalled();
   });
 
   it('keeps localizations distinct in text, JSON, and native MCP output', async () => {
@@ -178,7 +221,10 @@ describe('structured tool results through the MCP SDK', () => {
       expect(result.structuredContent, name).toMatchObject(expected);
       expect(result.content, name).toMatchObject([{ type: 'text', text: expect.any(String) }]);
     }
-    for (const name of new Set(cases.map(([name]) => name))) {
+    const examples = new Map<string, Record<string, unknown>>(cases.map(([name, args]) => [name, args]));
+    expect(new Set(examples.keys())).toEqual(new Set(tools.map(tool => tool.name)));
+    for (const { name, inputSchema } of tools) {
+      await checkInvalidInputs(client, name, inputSchema.properties ?? {}, examples.get(name) ?? {});
       const args = name === 'random_card' ? { format: 'bogus' } : name === 'search_sets' ? { type: 'bogus' } : {};
       const error = await client.callTool({ name, arguments: args });
       expect(error.isError, name).toBe(true);
@@ -186,3 +232,26 @@ describe('structured tool results through the MCP SDK', () => {
     }
   });
 });
+
+async function checkInvalidInputs(
+  client: Client, name: string, properties: Record<string, unknown>, example: Record<string, unknown>
+) {
+  for (const [key, field] of Object.entries(properties)) {
+    for (const value of invalidValues(field)) {
+      const label = name + '.' + key + ' = ' + JSON.stringify(value);
+      const result = await client.callTool({ name, arguments: { ...example, [key]: value } });
+      expect(result.isError, label).toBe(true);
+      expect(result.structuredContent, label).toBeUndefined();
+    }
+  }
+}
+
+function invalidValues(field: unknown): unknown[] {
+  if (!field || typeof field !== 'object') throw new Error('Expected a property schema');
+  const values: unknown[] = [null, 'type' in field && field.type === 'object' ? 'invalid' : {}];
+  if ('enum' in field) values.push('invalid-option', '  ', false, 0);
+  if ('minimum' in field && typeof field.minimum === 'number') values.push(field.minimum - 1);
+  if ('type' in field && field.type === 'integer') values.push(1.5);
+  if ('maximum' in field && typeof field.maximum === 'number') values.push(field.maximum + 1);
+  return values;
+}

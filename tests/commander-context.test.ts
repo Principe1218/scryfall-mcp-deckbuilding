@@ -31,7 +31,7 @@ describe('Commander context', () => {
   const alternatives = { target_card: arena.name, direction: 'cheaper' };
   it.each([
     [{ commander: leader.name }, ['Black', 'Red', 'Colorless']],
-    [{ format: 'commander' }, ['Black', 'Colorless']],
+    [{ format: 'commander', commander_names: [leader.name] }, ['Black', 'Colorless']],
     [{ color_identity: 'Rakdos' }, ['Black', 'Red', 'Colorless']],
     [{ commander: leader.name, color_identity: 'R' }, ['Red', 'Colorless']],
     [{ format: 'modern' }, ['Black', 'Red', 'Colorless', 'Blue', 'Green', 'Jeskai']],
@@ -41,6 +41,18 @@ describe('Commander context', () => {
     const result = await new SearchAlternativesTool(client as never).execute({ ...alternatives, ...args });
     expect(result.structuredContent?.recommendations).toEqual(names);
     if ('commander' in args) expect(client.searchCards.mock.calls[0][0].query).toContain('ci<=');
+  });
+
+  it.each(['similar', 'cheaper', 'upgrade'])('requires commander context before %s lookups', async direction => {
+    const client = fixture();
+    const tool = new SearchAlternativesTool(client as never);
+    for (const extra of [{}, { color_identity: 'BR' }, { commander_names: [] }, { commander_names: [' '] }]) {
+      const result = await tool.execute({ ...alternatives, direction, format: ' Commander ', preserve_function: false, ...extra });
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toBeUndefined();
+    }
+    expect(client.getCard).not.toHaveBeenCalled();
+    expect(client.searchCards).not.toHaveBeenCalled();
   });
 
   it.each([{ color_identity: 'G' }, { color_identity: 'BR invalid' }, { format: 'modern' }, { commander: ' ' }])(
@@ -178,4 +190,28 @@ describe('Commander context', () => {
     expect(query).not.toContain('t:creature');
     expect(result.content[0].text).toContain('Primary search returned 1');
   });
+});
+
+it('rejects alternate printings of the designated commander before searching', async () => {
+  const searchCards = vi.fn();
+  const getCard = async ({ identifier }: { identifier: string }) => ({ ...leader, id: identifier, oracle_id: 'shared' });
+  const result = await new SearchAlternativesTool({ getCard, searchCards } as never).execute({
+    commander: leader.name, target_card: 'abc/1', direction: 'similar',
+  });
+  expect(result.isError).toBe(true);
+  expect(result.content[0].text).toContain('protected');
+  expect(searchCards).not.toHaveBeenCalled();
+});
+
+it('blocks either confirmed partner by canonical name in alternatives', async () => {
+  const client = fixture();
+  const tool = new SearchAlternativesTool(client as never);
+  for (const target_card of [leader.name, arena.name]) {
+    const result = await tool.execute({
+      commander_names: [leader.name, arena.name], target_card, direction: 'similar',
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain('protected');
+  }
+  expect(client.searchCards).not.toHaveBeenCalled();
 });

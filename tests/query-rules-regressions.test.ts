@@ -4,6 +4,7 @@ import { QueryRulesTool } from '../src/tools/query-rules.js';
 describe('QueryRulesTool regressions', () => {
   it.each([
     ['What does flying do?', '702.9. Flying'],
+    ['What does flying do'.padEnd(2000, '?'), '702.9. Flying'],
     ['How does first strike work?', '702.7. First Strike'],
     ['What is trample?', '702.19. Trample'],
     ['What does rule 702.9a mean?', '702.9a Flying is an evasion ability.'],
@@ -67,6 +68,11 @@ describe('QueryRulesTool regressions', () => {
 
     expect(result.isError).toBeUndefined();
     expect(result.content[0].text).toContain('Found');
+  });
+
+  it('treats regex operators as literal text during flexible searches', async () => {
+    const result = await new QueryRulesTool().execute({ query: 'fly(ing|er)' });
+    expect(result.structuredContent).toMatchObject({ total_matches: 0, results: [] });
   });
 
   it('reports the corpus effective date when there are no matches', async () => {

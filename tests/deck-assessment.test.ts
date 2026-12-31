@@ -107,3 +107,17 @@ it('includes a documented combo in nonland coverage even without matching genera
   const { report } = await analyze('24 Forest\nHeliod, Sun-Crowned\nWalking Ballista\n34 Neutral', 'modern');
   expect(report.assessment.synergy.score).toBe(67);
 });
+
+it.each([
+  [9, true, 1], [9, false, 2], [8, true, 2], [7, false, 3], [6, false, 4], [5, false, 4], [4, false, 5],
+] as const)('classifies %i setup turns with theme_first %s', async (setup_turns, theme_first, bracket) => {
+  const getCard = async ({ identifier: name }: { identifier: string }) => ({
+    id: name, name, type_line: 'Creature', cmc: 1, prices: {}, color_identity: [], rarity: 'common',
+  });
+  const tool = new AnalyzeDeckCompositionTool({ getCard } as never);
+  const run = (name: string) => tool.execute({ deck_list: 'Commander\nChief\nDeck\n' + name, setup_turns, theme_first });
+  expect((await run('Scout')).structuredContent?.commander_bracket).toMatchObject({
+    floor: 1, provisional: true, classification: { bracket },
+  });
+  expect((await run('Winter Orb')).structuredContent?.commander_bracket?.classification).toEqual({ bracket: 5, label: 'Unlimited' });
+});

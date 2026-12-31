@@ -23,63 +23,30 @@ Start with [AGENTS.md](AGENTS.md), [REPOSITORY.md](REPOSITORY.md) and the applic
 
 - Only commanders and mainboard cards count toward composition. Keep sideboard, companion and maybeboard rows available. Distinguish missing cards from missing prices. Incomplete card resolution suppresses recommendations.
 - A single exact `commander` supplies identity and defaults the format to Commander. This does not certify eligibility. Partner lists parse correctly, but suggestion tools need the combined identity supplied explicitly without a commander.
-- In Commander, alternatives fall back to the target’s identity when no deck context is given. Other formats remain unrestricted unless colors are supplied. Preserve both search filters and local identity checks.
+- Commander alternatives require `commander` or `commander_names`. For partners pass both exact names and combined colors. Names alone use the target’s color identity. Other formats remain unrestricted unless colors are supplied. Preserve both search filters and local identity checks.
 - Keep `content` and `structuredContent` consistent. Update [output schemas](src/types/tool-outputs.ts) and [SDK contract tests](tests/structured-results.test.ts) together. Tool errors use `isError`. Empty successful searches remain valid.
 - The current role and synergy logic is heuristic. Commander ranges are guidelines. Combo candidates are unverified. A successful query test only confirms a result count.
 
 ## Stabilization audit
 
-The first pass at `b4b03a6` covered all 15 tools registered in [server.ts](src/server.ts).
-The [SDK suite](tests/structured-results.test.ts) checks successful calls and tool errors for every tool,
-plus selected empty results. A separate one-off probe used the compiled server, the SDK's in-memory
-transport and synthetic Scryfall responses. Each tool returned nonempty text and schema-valid structured
-content for one representative request. This checks response shape. Card accuracy and agreement between
-text and structured values still need review.
+### Input validation and MCP contracts — resolved
 
-The probe changed one top-level field at a time in a valid request. It tried a wrong type
-(`{}`, or a string for object fields), explicit `null`, an unknown string for enums and one above
-each numeric maximum. All 30 invalid enum strings and all 11 over-limit values produced tool errors.
-Of 109 fields, five accepted the wrong type. Of 109 null cases, 18 succeeded and one caused an SDK error.
-The table lists only exceptions. A dash means no exception in that column.
+The first pass at `b4b03a6` identified three issues. The [SDK regression suite](tests/structured-results.test.ts)
+now checks the following behavior against all 15 tools in [the registry](src/server.ts).
 
-| Tool | Wrong type accepted | Explicit null accepted or failed at SDK |
-| --- | --- | --- |
-| `search_cards` | — | — |
-| `show_card_search` | — | `limit` |
-| `get_card` | — | — |
-| `get_card_prices` | — | — |
-| `random_card` | — | — |
-| `search_sets` | — | — |
-| `query_rules` | — | `section`, `exact_match` |
-| `build_scryfall_query` | — | — |
-| `validate_brawl_commander` | — | — |
-| `batch_card_analysis` | `currency` | `format` (SDK error), `currency`, `include_suggestions` |
-| `search_format_staples` | `tier` | `tier`, `role` |
-| `search_alternatives` | — | `format`, `preserve_function` |
-| `find_synergistic_cards` | — | `synergy_type`, `format`, `exclude_colors`, `include_lands`, `arena_only` |
-| `analyze_deck_composition` | `strategy` | `format`, `strategy` |
-| `suggest_mana_base` | `strategy`, `budget` | `strategy`, `budget` |
+- Invalid batch formats, including false, zero, null and blank strings, fail before card lookup.
+  The client receives a tool error without structured content and can continue using the session.
+- Omitting `arguments` is equivalent to passing `{}`. Only `random_card` and `search_sets` accept both.
+- All 109 top-level inputs reject explicit null and a sample wrong type. Enum checks cover unknown
+  strings, blanks, false and zero. Numeric checks cover advertised bounds and fractional integer inputs.
+  Omit optional fields to use defaults.
 
-### Open findings
-
-1. **Batch analysis can return invalid structured output.** Call `batch_card_analysis` with
-   `{"card_list":["Lightning Bolt"],"analysis_type":"prices","format":false}`.
-   The [validator](src/tools/batch-card-analysis.ts) skips falsy values and echoes the supplied format.
-   The SDK rejects the result with `-32602` because `data/format` must be a string. Zero and null also
-   reproduce this. Reject invalid formats before lookup with `isError: true` and no structured content.
-2. **Two tools fail when arguments are omitted.** Compare `client.callTool({ name: "random_card" })`
-   with the same call including `arguments: {}`. Repeat for `search_sets`. Both tools accept the empty
-   object but reject omitted arguments. [Dispatch](src/server.ts) passes undefined to object validators.
-   Test both forms and preserve missing-required-input errors for the other tools.
-3. **Invalid options silently select defaults.** For example, `batch_card_analysis` uses USD for
-   `currency: {}`, and `suggest_mana_base` uses moderate pricing for `budget: {}`. Check each field
-   in the table against existing caller expectations before tightening validation. Keep documented
-   defaults for omitted values and preserve valid case and whitespace normalization.
+The test checks the example names against `listTools()` and uses synthetic Scryfall responses.
+Compiled stdio and loopback HTTP checks each exercised one invalid call per tool followed by a successful
+local rules lookup. No live Scryfall requests were needed.
 
 ### Next checks
 
-- Turn the reproductions into permanent SDK regression tests before fixing the validators. Check that
-  the tested tool names match `listTools()` so a new tool cannot silently escape coverage.
 - Compare text and structured values for partial results, missing quotes, empty searches, throttling
   and incomplete decks. Check nested objects and arrays separately from the top-level probes.
 - Exercise representative Commander, Brawl and 60-card lists. Verify the examples below, then check
@@ -110,6 +77,5 @@ git diff --check
 
 The build compiles and runs Vitest. HTTP integration tests need localhost listeners. Verify changed tools over stdio and HTTP with the compiled server when feasible.
 
-**Audit baseline at `b4b03a6`.** Node 24 type checking, lint, TypeScript compilation and
-`npm run test:coverage` passed. All 1,100 tests passed across 62 files with 90.08% statement coverage.
-The one-off audit probes are separate from those totals. The findings above remain open.
+**Validation pass.** Node 24 type checking, lint, TypeScript compilation and `npm run test:coverage`
+passed. All 1,102 tests passed across 62 files with 90.45% statement coverage.

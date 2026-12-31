@@ -76,13 +76,15 @@ function comparable(card: ScryfallCard, format: MagicFormat, identity: string | 
 }
 
 export async function cheaperSwap(client: ScryfallClient, target: PricedEntry, format: MagicFormat,
-  leaders: ScryfallCard[], occupied: ScryfallCard[], maxPrice?: number, inventory?: Inventory) {
+  leaders: ScryfallCard[], occupied: ScryfallCard[],
+  options: { max_card_price?: number; inventory?: Inventory; reprintsOnly?: boolean }) {
+  const { max_card_price: maxPrice, inventory, reprintsOnly } = options;
   const { card, quantity, cents } = target;
   const limit = Math.min(cents - 1, Math.round((maxPrice ?? Infinity) * 100));
   if (limit < 1) return;
   const singleton = ['commander', 'brawl', 'standardbrawl'].includes(format);
   const identity = singleton ? allowedColors(leaders, card) : undefined;
-  const criteria = replacementCriteria(target, singleton);
+  const criteria = reprintsOnly ? undefined : replacementCriteria(target, singleton);
   const query = swapQuery(card, format, limit, identity, criteria);
   const result = await client.searchCards({
     query, order: format === 'commander' ? 'edhrec' : 'usd', direction: 'asc', unique: 'cards', limit: 175,

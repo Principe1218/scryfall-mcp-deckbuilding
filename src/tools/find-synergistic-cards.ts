@@ -130,7 +130,7 @@ export class FindSynergisticCardsTool {
     const synergyType = validateOptionalChoice(normalizedSynergyType, 'Synergy type', properties.synergy_type.enum);
     const format = validateOptionalChoice(normalizedFormat, 'Format', properties.format.enum);
 
-    if (normalizedExcludeColors && typeof normalizedExcludeColors !== 'string') {
+    if (normalizedExcludeColors !== undefined && typeof normalizedExcludeColors !== 'string') {
       throw new ValidationError('Exclude colors must be a string');
     }
 
@@ -144,14 +144,14 @@ export class FindSynergisticCardsTool {
       }
     }
 
-    const includeLands = params.include_lands ?? true;
+    const { include_lands: includeLands = properties.include_lands.default } = params;
     if (typeof includeLands !== 'boolean') {
       throw new ValidationError('Include lands must be a boolean');
     }
 
     const limit = validateCount(params.limit, 'Limit', this.inputSchema.properties.limit);
 
-    const arenaOnly = params.arena_only ?? false;
+    const { arena_only: arenaOnly = properties.arena_only.default } = params;
     if (typeof arenaOnly !== 'boolean') {
       throw new ValidationError('Arena only must be a boolean');
     }

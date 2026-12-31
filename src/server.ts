@@ -160,7 +160,7 @@ export class ScryfallMCPServer {
 
     // Execute tools
     server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-      const { name, arguments: args } = request.params;
+      const { name, arguments: args = {} } = request.params;
       const requestId = generateRequestId();
       const tool = this.tools.get(name);
 

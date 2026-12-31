@@ -131,11 +131,8 @@ export class SearchFormatStaplesTool {
       throw new ValidationError(`Format must be one of: ${validFormats.join(', ')}`);
     }
 
-    const tier = (typeof normalizedTier === 'string' ? normalizedTier : undefined) || 'competitive';
-    const validTiers = this.inputSchema.properties.tier.enum;
-    if (!validTiers.includes(tier)) {
-      throw new ValidationError(`Tier must be one of: ${validTiers.join(', ')}`);
-    }
+    const tierSchema = this.inputSchema.properties.tier;
+    const tier = validateOptionalChoice(normalizedTier, 'Tier', tierSchema.enum) ?? tierSchema.default;
 
     const role = validateOptionalChoice(normalizedRole, 'Role', this.inputSchema.properties.role.enum);
 

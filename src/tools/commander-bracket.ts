@@ -68,7 +68,8 @@ function bracketFloor(changers: number, fast: number, denial: boolean, combo: bo
   return changers ? 3 : 1;
 }
 
-export function commanderBracket(entries: ManaEntry[], combos: ReturnType<typeof knownPairs>, provisional: boolean) {
+export function commanderBracket(entries: ManaEntry[], combos: ReturnType<typeof knownPairs>, provisional: boolean,
+  setupTurns?: number, themeFirst?: boolean) {
   const game_changers = entries.flatMap(({ card, quantity }) => {
     const name = card.name.split(' // ')[0];
     return gameChangers.has(name) ? [{ name, quantity, permanent_fast_mana: fastMana.has(name) }] : [];
@@ -88,12 +89,28 @@ export function commanderBracket(entries: ManaEntry[], combos: ReturnType<typeof
   if (mass_land_denial.length) reasons.push('Mass land denial suggests bracket 5.');
   if (combos.length) reasons.push('Intentional two-card combos suggest at least bracket 4.');
   if (turns) reasons.push('Planning multiple extra turns, including through recursion, suggests bracket 4 or higher. Multiple turns or effects are a proxy for intent.');
-  return { floor, label: labels[floor - 1], provisional, guidance, denial_guide: denialGuide, game_changers, mass_land_denial, extra_turns, combos, reasons };
+  // Approximate setup windows are conversation guides, separate from card restrictions.
+  let pace = 2;
+  if (setupTurns !== undefined) {
+    if (setupTurns < 5) pace = 5;
+    else if (setupTurns < 7) pace = 4;
+    else if (setupTurns < 8) pace = 3;
+    else if (setupTurns >= 9 && themeFirst) pace = 1;
+    reasons.push('Estimated from ' + setupTurns + ' setup turns and the detected floor.');
+  } else if (themeFirst) pace = 1;
+  if (floor === 1 && setupTurns === undefined && themeFirst === undefined) {
+    reasons.push('Battlecruiser is a starting point. Supply setup_turns and theme_first to refine it.');
+  }
+  const estimated = Math.max(floor, pace);
+  const classification = { bracket: estimated, label: labels[estimated - 1] };
+  return { classification, floor, label: labels[floor - 1], provisional, guidance, denial_guide: denialGuide, game_changers, mass_land_denial, extra_turns, combos, reasons };
 }
 
 export function formatBracket(bracket: ReturnType<typeof commanderBracket>) {
   const label = bracket.provisional ? 'provisional' : 'estimated';
-  const lines = ['**Commander bracket floor (' + label + ') ' + bracket.floor + ' — ' + bracket.label + '**', ...bracket.reasons];
+  const estimate = bracket.classification;
+  const lines = ['**Commander bracket (' + label + ') ' + estimate.bracket + ' ' + estimate.label + '**',
+    '**Commander bracket floor (' + label + ') ' + bracket.floor + ' — ' + bracket.label + '**', ...bracket.reasons];
   for (const row of bracket.game_changers) {
     lines.push(row.quantity + 'x ' + row.name + ' — Game Changer' + (row.permanent_fast_mana ? ' (permanent fast mana)' : ''));
   }

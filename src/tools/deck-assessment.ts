@@ -10,6 +10,8 @@ interface Context {
   format?: string;
   strategy: string;
   uncertain: boolean;
+  setup_turns?: number;
+  theme_first?: boolean;
 }
 
 function deckSignals(entries: ManaEntry[]) {
@@ -131,7 +133,7 @@ export function assessDeck(entries: ManaEntry[], deck: DeckCompositionAnalysis, 
     ? { strength: null, consistency: skipped, interaction: skipped, mana: skipped, synergy: skipped }
     : grades(deck, signals, archetype, pairs, context.format);
   const method = 'Heuristic role coverage. Strength is the rounded mean of four scores out of 100. No win rate or legality is implied.';
-  const commander_bracket = context.format === 'commander' ? commanderBracket(entries, pairs, !!incomplete) : undefined;
+  const commander_bracket = context.format === 'commander' ? commanderBracket(entries, pairs, !!incomplete, context.setup_turns, context.theme_first) : undefined;
   return { assessment: { archetype, basis, method, ...scores }, commander_bracket };
 }
 

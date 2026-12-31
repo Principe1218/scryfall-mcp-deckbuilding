@@ -1,5 +1,6 @@
 import { collectionInputs, readCollection, type Inventory } from '../utils/collection.js';
 import { allocateCollection, formatCollection } from './deck-collection.js';
+import { commanderNamesInput, identifyCommanders, validateCommanderNames } from './deck-commanders.js';
 import { assessDeck, formatAssessment } from './deck-assessment.js';
 import { analyzeSources, type SourceReport, sourceSummary } from './suggest-mana-base/sources.js';
 import { estimateFromDeck } from './suggest-mana-base/commander-lands.js';
@@ -12,6 +13,7 @@ import { budgetOptions, type BudgetOptions, deckBudget, type DeckBudget, formatB
 import { currentRequestSignal } from '../services/request-context.js';
 import { RateLimitError, ValidationError } from '../types/mcp-types.js';
 import { Color, Rarity, ScryfallCard } from '../types/scryfall-api.js';
+import { validateOptionalChoice } from '../utils/validators.js';
 import { normalizeLowercaseString } from '../utils/input-normalization.js';
 import { defaultDeckSize } from '../utils/deck-size.js';
 import { calculateLandCount } from './suggest-mana-base/planner.js';
@@ -24,13 +26,19 @@ import {
   formatFuzzyResolutions,
 } from './batch-card-analysis/fetcher.js';
 
-interface AnalyzeDeckCompositionInput extends BudgetOptions {
+interface CommanderOptions {
+  commander_names?: string[];
+  setup_turns?: number;
+  theme_first?: boolean;
+}
+
+interface AnalyzeDeckCompositionInput extends BudgetOptions, CommanderOptions {
   deck_list: string;
   format?: string;
   strategy?: string;
 }
 
-interface DeckAnalysisParams extends ReturnType<typeof budgetOptions> {
+interface DeckAnalysisParams extends ReturnType<typeof budgetOptions>, CommanderOptions {
   inventory?: Inventory;
   deck_list: string;
   format?: string;
@@ -38,6 +46,7 @@ interface DeckAnalysisParams extends ReturnType<typeof budgetOptions> {
 }
 
 export interface DeckCompositionAnalysis extends DeckBudget, ReturnType<typeof identifyKeyCards> {
+  commanders?: ReturnType<typeof identifyCommanders>;
   roles: ReturnType<typeof emptyRoleCounts>;
   requestedCards: number;
   totalCards: number;
@@ -90,12 +99,15 @@ function deckEntryLabel(entry: DeckCardEntry): string {
 export class AnalyzeDeckCompositionTool {
   readonly outputSchema = deckOutput;
   readonly name = 'analyze_deck_composition';
-  readonly description = 'Analyze deck composition, strategy, strength, Commander brackets, mana, collection gaps, current nonfoil USD cost and optional budget swaps';
+  readonly description = 'Analyze deck composition, strategy, strength, Commander brackets, mana, collection gaps, current nonfoil USD cost and optional budget swaps. Check commanders.protected_cards before cuts. Confirm unmarked commanders first.';
 
   readonly inputSchema = {
     type: 'object' as const,
     properties: {
       ...collectionInputs,
+      commander_names: commanderNamesInput,
+      setup_turns: { type: 'integer', minimum: 0, description: 'Typical turns of setup opponents get before they can lose. Use player input.' },
+      theme_first: { type: 'boolean', description: 'Player prioritizes a creative theme over winning (Exhibition).' },
       deck_list: {
         type: 'string',
         maxLength: MAX_DECK_LIST_BYTES,
@@ -145,24 +157,24 @@ export class AnalyzeDeckCompositionTool {
       throw new ValidationError(`Deck list cannot exceed ${MAX_DECK_LIST_BYTES} UTF-8 bytes`);
     }
 
-    if (normalizedFormat) {
-      const validFormats = ['standard', 'modern', 'legacy', 'vintage', 'commander', 'pioneer', 'brawl', 'standardbrawl'];
-      if (typeof normalizedFormat !== 'string' || !validFormats.includes(normalizedFormat)) {
-        throw new ValidationError(`Format must be one of: ${validFormats.join(', ')}`);
-      }
-    }
+    const { properties } = this.inputSchema;
+    const format = validateOptionalChoice(normalizedFormat, 'Format', properties.format.enum);
+    const strategy = validateOptionalChoice(normalizedStrategy, 'Strategy', properties.strategy.enum) ?? properties.strategy.default;
 
-    const strategy = (typeof normalizedStrategy === 'string' ? normalizedStrategy : undefined) || 'unknown';
-    const validStrategies = ['aggro', 'midrange', 'control', 'combo', 'ramp', 'tribal', 'unknown'];
-    if (!validStrategies.includes(strategy)) {
-      throw new ValidationError(`Strategy must be one of: ${validStrategies.join(', ')}`);
+    const { setup_turns, theme_first } = params;
+    const commander_names = validateCommanderNames(params.commander_names);
+    if (setup_turns !== undefined && (!Number.isSafeInteger(setup_turns) || setup_turns < 0)) {
+      throw new ValidationError('setup_turns must be a non-negative whole number.');
     }
-
+    if (theme_first !== undefined && typeof theme_first !== 'boolean') throw new ValidationError('theme_first must be boolean.');
+    const commanderOptions = commander_names !== undefined || setup_turns !== undefined || theme_first !== undefined;
+    if (commanderOptions && format && format !== 'commander') throw new ValidationError('Commander options require Commander format.');
     return {
       ...budgetOptions(params),
+      commander_names, setup_turns, theme_first,
       inventory: readCollection(args),
       deck_list: params.deck_list,
-      format: typeof normalizedFormat === 'string' ? normalizedFormat : undefined,
+      format: commanderOptions ? 'commander' : format,
       strategy
     };
   }
@@ -191,36 +203,17 @@ export class AnalyzeDeckCompositionTool {
       const fetchResult = await this.fetchCardData(deckEntries);
       const cardData = fetchResult.cards;
 
-      if (fetchResult.fatalError) {
-        throw fetchResult.fatalError;
-      }
-
-      if (fetchResult.rateLimitError && cardData.size === 0) {
-        return {
-          content: [{
-            type: 'text',
-            text: this.formatRateLimitFailure(fetchResult.rateLimitError)
-          }],
-          isError: true
-        };
-      }
-      
-      if (cardData.size === 0) {
-        return {
-          content: [{
-            type: 'text',
-            text: 'Unable to fetch data for any cards in the deck list. Check names and printings. ' + deckEntries.map(deckEntryLabel).join(', ')
-          }],
-          isError: true
-        };
-      }
+      if (fetchResult.fatalError) throw fetchResult.fatalError;
+      if (!cardData.size) return this.emptyFetchResponse(deckEntries, fetchResult.rateLimitError);
 
       // Analyze composition
       const fuzzy = new Set(fetchResult.fuzzyResolutions.map(row => row.requestedName));
+      const commanders = params.format === 'commander' || (!params.format && parsed.sections.commander.length)
+        ? identifyCommanders(deckEntries, cardData, fuzzy, params.commander_names) : undefined;
       const collection = params.inventory && allocateCollection(params.inventory, deckEntries, cardData, fuzzy);
-      const uncertain = parsed.diagnostics.length > 0 || fuzzy.size > 0;
-      const analysis = await this.analyzeComposition(deckEntries, cardData, params, uncertain);
-      
+      const uncertain = parsed.diagnostics.length > 0 || fuzzy.size > 0 || commanders?.confirmed === false;
+      const analysis = await this.analyzeComposition(deckEntries, cardData, params, uncertain, commanders);
+
       // Generate recommendations
       const recommendationsOmitted = analysis.totalCards !== analysis.requestedCards;
       const strategy = analysis.assessment.strength === null ? params.strategy : analysis.assessment.archetype;
@@ -249,23 +242,8 @@ export class AnalyzeDeckCompositionTool {
 
     } catch (error) {
       currentRequestSignal()?.throwIfAborted();
-      if (error instanceof ValidationError) {
-        return {
-          content: [{
-            type: 'text',
-            text: `Validation error: ${error.message}`
-          }],
-          isError: true
-        };
-      }
-
-      return {
-        content: [{
-          type: 'text',
-          text: `Unexpected error: ${error instanceof Error ? error.message : 'Unknown error occurred'}`
-        }],
-        isError: true
-      };
+      const text = analysisErrorMessage(error);
+      return { content: [{ type: 'text', text }], isError: true };
     }
   }
 
@@ -305,6 +283,13 @@ export class AnalyzeDeckCompositionTool {
     );
   }
 
+  private emptyFetchResponse(entries: DeckCardEntry[], rateLimitError?: RateLimitError) {
+    const text = rateLimitError
+      ? this.formatRateLimitFailure(rateLimitError)
+      : 'Unable to fetch data for any cards in the deck list. Check names and printings. ' + entries.map(deckEntryLabel).join(', ');
+    return { content: [{ type: 'text', text }], isError: true };
+  }
+
   private formatRateLimitFailure(error: RateLimitError): string {
     const retry = error.retryAfter ? ` Retry after ${error.retryAfter}s.` : '';
     return `Rate limit exceeded.${retry} No deck analysis was produced.`;
@@ -336,7 +321,8 @@ export class AnalyzeDeckCompositionTool {
    * Analyze deck composition
    */
   private async analyzeComposition(
-    deckEntries: DeckCardEntry[], cardData: Map<string, ScryfallCard>, params: DeckAnalysisParams, uncertain: boolean
+    deckEntries: DeckCardEntry[], cardData: Map<string, ScryfallCard>, params: DeckAnalysisParams, uncertain: boolean,
+    commanders: DeckCompositionAnalysis['commanders']
   ) {
     for (const { printing, name } of deckEntries) {
       const card = printing && cardData.get(printing);
@@ -354,7 +340,8 @@ export class AnalyzeDeckCompositionTool {
       colorBreakdown: {},
       rarityBreakdown: {},
       averageCMC: 0,
-      ...await deckBudget(this.scryfallClient, deckEntries, cardData, params),
+      commanders,
+      ...await deckBudget(this.scryfallClient, deckEntries, cardData, { ...params, reprintsOnly: commanders?.confirmed === false }),
       keyCards: [], synergy: { distinct: 0, linked: 0, cards: [] }
     };
 
@@ -467,6 +454,7 @@ export class AnalyzeDeckCompositionTool {
   ): string {
     let response = '**Deck Composition Analysis**\n\n';
     const sizeWarning = commanderSizeWarning(params.format, analysis.requestedCards);
+    if (analysis.commanders) response += analysis.commanders.guidance + '\n\n';
     if (sizeWarning) response += sizeWarning + '\n\n';
     response += this.formatWarnings(warnings);
     response += this.formatOverview(analysis, params);
@@ -595,6 +583,11 @@ export class AnalyzeDeckCompositionTool {
   }
 }
 
+function analysisErrorMessage(error: unknown) {
+  if (error instanceof ValidationError) return `Validation error: ${error.message}`;
+  return `Unexpected error: ${error instanceof Error ? error.message : 'Unknown error occurred'}`;
+}
+
 function buildDeckReport(
   parsed: ReturnType<typeof parseDeckList>, fetch: FetchCardsMapResult,
   analysis: DeckCompositionAnalysis & ReturnType<typeof assessDeck>, params: DeckAnalysisParams, recommendations: string[]
@@ -621,6 +614,7 @@ function buildDeckReport(
   warnings.push(...diagnostics.map(d => 'Line ' + d.line + ': ' + d.message));
   return {
     assessment: analysis.assessment,
+    ...(analysis.commanders && { commanders: analysis.commanders }),
     ...(analysis.commander_bracket && { commander_bracket: analysis.commander_bracket }),
     ...(analysis.manaSources && { mana_sources: analysis.manaSources }),
     ...(analysis.landEstimate && { land_estimate: analysis.landEstimate }),

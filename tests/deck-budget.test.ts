@@ -107,7 +107,7 @@ describe('current deck budget', () => {
       Wipe: card('Wipe', '11', { type_line: 'Sorcery', oracle_text: 'Destroy all creatures.' }),
       Variable: card('Variable', '12', { mana_cost: '{X}{B}{B}', oracle_text: 'All creatures get -X/-X. You gain 1 life.' }),
     });
-    const result = await tool.execute({ ...deck, deck_list: 'Arena\nWipe\nVariable', budget_usd: 5 });
+    const result = await tool.execute({ ...deck, deck_list: 'Commander\nChief\nDeck\nArena\nWipe\nVariable', budget_usd: 5 });
     expect(result.structuredContent?.pricing.swaps).toEqual([]);
     expect(result.structuredContent?.pricing.notes).toHaveLength(3);
   });
@@ -154,3 +154,37 @@ describe('current deck budget', () => {
       expect(getCard).not.toHaveBeenCalled();
     });
 });
+
+it('protects a named leader in a flat list and keeps the mainboard eligible', async () => {
+  const { tool } = fixture([cheap, card('Other leader', '0.01', { type_line: chief.type_line })]);
+  const result = await tool.execute({ deck_list: 'Engine\nChief', commander_names: ['chief'], budget_usd: 0 });
+  expect(result.structuredContent).toMatchObject({
+    format: 'commander', total_cards: 2, commanders: { confirmed: true, protected_cards: ['Chief'] },
+    pricing: { swaps: [{ from: 'Engine', to: 'Affordable' }] },
+  });
+  expect(result.content[0].text).toContain('Never cut or replace');
+});
+
+it('protects both marked commanders and allows only reprint searches for uncertain lists', async () => {
+  const { tool, searchCards } = fixture([cheap], { Partner: card('Partner', '2.00', { type_line: 'Legendary Creature' }) });
+  const leaders = ['Chief', 'Partner'];
+  const result = await tool.execute({ ...deck, deck_list: 'Commander\nChief\nPartner\nDeck\nEngine' });
+  expect(result.structuredContent?.commanders).toMatchObject({ confirmed: true, protected_cards: leaders });
+  for (const deck_list of ['Chief\nPartner\nEngine', 'Commander\n2 Chief\nDeck\nPartner\nEngine']) {
+    const unknown = await tool.execute({ ...deck, deck_list, budget_usd: 0 });
+    expect(unknown.structuredContent?.commanders).toMatchObject({ confirmed: false, candidates: expect.arrayContaining(leaders) });
+    expect(unknown.structuredContent?.pricing.swaps).toEqual([]);
+  }
+  expect(searchCards).toHaveBeenCalled();
+  for (const [args] of searchCards.mock.calls) expect(args.query).not.toContain(' OR ');
+  const flat = await tool.execute({ deck_list: 'Chief\nPartner\nEngine', commander_names: leaders });
+  expect(flat.structuredContent?.commanders).toMatchObject({ confirmed: true, protected_cards: leaders });
+});
+
+it.each([{ commander_names: ['Engine'] }, { commander_names: ['Absent'] }, { commander_names: [' '] },
+  { commander_names: [] }, { commander_names: ['Chief', 'Chief'] }, { commander_names: ['Chief', 'Engine', 'Other'] }, { setup_turns: -1 },
+  { setup_turns: 3.5 }, { theme_first: 'yes' }, { format: 'modern', setup_turns: 7 }])(
+  'rejects conflicting or invalid Commander context %j', async options => {
+    const { tool } = fixture();
+    expect((await tool.execute({ ...deck, ...options })).isError).toBe(true);
+  });

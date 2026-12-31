@@ -32,6 +32,8 @@ The project currently supports:
 
 All 15 tools advertise `outputSchema` through `tools/list` and return `structuredContent` alongside text on success. Check `isError` first. A valid search with no matches returns an empty list.
 
+Omit optional inputs to use their defaults. Explicit `null`, invalid types and blank enum values return a tool error without `structuredContent`. For `random_card` and `search_sets`, omitting `arguments` is equivalent to passing `{}`. Other tools require at least one input.
+
 The six deckbuilding tools expose `warnings` and `recommendations` as string arrays. For candidate searches, recommendations are the displayed card names in order. The corresponding `cards` include printing identifiers, inferred `roles` and Oracle text. Use `id` to look up the exact printing and `oracle_id` to group editions when available. Synergy candidates include their search query and supporting evidence. Mana plans include a `verification_query` for `search_cards` and grouped land recommendations with counts and reasons.
 
 - `search_cards` also accepts `format: "json"` to serialize the same object into text. Use `include_multilingual: true` and `unique: "prints"` together to see localized printings. Card results include Scryfall `id`, `scryfall_uri`, `set`, `collector_number`, `lang`, and, when supplied, `oracle_id` and `printed_name`. The structured `legalities` map preserves banned and unavailable statuses. Human-readable lists of playable formats include legal and restricted entries.
@@ -370,10 +372,10 @@ A set without a collector number triggers a name lookup and a line-specific diag
 
 ### Commander context
 
-Pass an exact `commander` name or printing to `find_synergistic_cards`, `search_alternatives`, `search_format_staples` or `suggest_mana_base`. This supplies the deck’s color identity and defaults the format to Commander. It assumes a single chosen commander and does not certify eligibility. An explicit `color_identity` (or `color_requirements` for mana) can narrow the colors. For partners, supply the combined colors directly without a commander.
+Pass an exact `commander` name or printing to `find_synergistic_cards`, `search_alternatives`, `search_format_staples` or `suggest_mana_base`. This supplies the deck’s color identity and defaults the format to Commander. It assumes a single chosen commander and does not certify eligibility. An explicit `color_identity` (or `color_requirements` for mana) can narrow the colors. For partners, supply the combined colors directly. Alternative searches also require both names.
 
 - `find_synergistic_cards` uses the commander as the focus unless you specify `focus_card`. Attack triggers prioritize additional combats and haste. Per-creature triggers also look for token producers and team buffs. Explicit tribal, theme, keyword and combo requests keep their respective search modes.
-- `search_alternatives` accepts `{"target_card":"Phyrexian Arena","direction":"cheaper","commander":"Ingris Stingerquill"}`. In Commander without a commander or color override, it uses the target’s color identity. Other formats remain unrestricted unless colors are supplied.
+- `search_alternatives` accepts `{"target_card":"Phyrexian Arena","direction":"cheaper","commander":"Ingris Stingerquill"}`. Commander searches require either `commander` or `commander_names` for all three directions. Colors alone are rejected. When using `commander_names` without explicit colors, the search uses the target’s color identity. Other formats remain unrestricted unless colors are supplied.
 - `search_format_staples` accepts `{"commander":"Ingris Stingerquill","tier":"budget","role":"removal"}`. Candidate rankings are heuristics within the sampled pool.
 - `suggest_mana_base` infers colors and defaults to 100 cards for Commander. Pass `C` for colorless.
 - `analyze_deck_composition` with `format: "commander"` checks the active count against 100 including commanders. It reports estimated `role_counts` and Commander ranges for ramp, draw, targeted removal, wipes, protection and lands. Counts can overlap. These are starting points for a complete deck, not legality requirements.
@@ -442,7 +444,15 @@ The following targets are project heuristics. Each component is rounded to 0–1
 
 Scores are `null` for unresolved cards, fuzzy matches, import diagnostics or insufficient size. Constructed lists need at least 60 active copies. Commander and Brawl require 100, Standard Brawl 60, with one or two marked leaders. These are assessment prerequisites only.
 
+### Commander identification and cut protection
+
+For `analyze_deck_composition`, use `format: "commander"` and mark one or both commanders under a `Commander` heading followed by `Deck`. For a flat list, pass `commander_names` with one or two exact names of active cards. This defaults the format to Commander and preserves card counts. Imported sections retain their original layout.
+
+Check `commanders.confirmed` before suggesting cuts and keep every card in `commanders.protected_cards`. Confirmation means an unambiguous designation, without checking format or partner legality. For uncertain lists, the tool reports possible leaders from front-face types and rules text and limits budget swaps to reprints until the player confirms. A cheaper printing of the same confirmed commander can still be suggested. In `search_alternatives`, pass `commander` to block replacement of that card across printings. For partners, pass confirmed `commanders.names` as `commander_names` to protect both names and supply their combined `color_identity` separately.
+
 ### Commander bracket estimate
+
+`commander_bracket.classification` gives a suggested `bracket` and `label`. The project maps the player’s typical `setup_turns` before opponents can lose to a starting bracket. Fewer than five suggests 5, five or six suggests 4, seven suggests 3, and eight or more suggests 2. With `theme_first: true`, nine or more turns or an unspecified pace suggests 1. With neither input the starting point is 2. The reported estimate never falls below the detected floor. These pace boundaries are heuristics.
 
 With `format: "commander"`, `commander_bracket.floor` is the lowest bracket suggested by detected signals. A floor of 1 leaves both Exhibition and Battlecruiser open. Discuss intent, game pace and theme before choosing a bracket. Partial lists still show evidence with `provisional: true`.
 

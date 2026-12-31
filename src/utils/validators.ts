@@ -20,10 +20,11 @@ import {
 } from "./scryfall-languages.js";
 
 export function validateOptionalChoice(value: unknown, label: string, choices: readonly string[]): string | undefined {
-  if (value && (typeof value !== "string" || !choices.includes(value))) {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !choices.includes(value)) {
     throw new ValidationError(`${label} must be one of: ${choices.join(", ")}`);
   }
-  return typeof value === "string" ? value : undefined;
+  return value;
 }
 
 /** Keep manually validated counts in sync with the advertised tool schema. */

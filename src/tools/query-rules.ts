@@ -1,4 +1,4 @@
-import { readFileSync } from 'fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { ValidationError } from '../types/mcp-types.js';
@@ -14,10 +14,117 @@ const EFFECTIVE_DATE_PATTERN = /^These rules are effective as of (.+)\.$/m;
 const WORD_START_PATTERN = /^[\p{L}\p{M}\p{N}_]/u;
 
 function ruleSearchTerms(query: string): string {
-  const question = query.toLowerCase().replace(/\?+$/, '').trim();
-  const subject = question.match(/^(?:what (?:does|do)|how (?:does|do)) (.+) (?:do|mean|work)$/)?.[1]
+  let end = query.length;
+  while (end > 0 && query[end - 1] === '?') end--;
+  const question = query.slice(0, end).toLowerCase().trim();
+  const subject = /^(?:what (?:does|do)|how (?:does|do)) (.+) (?:do|mean|work)$/.exec(question)?.[1]
     ?? question.replace(/^what (?:is|are) /, '');
   return subject.replace(/^rule (?=\d{3}\b)/, '').trim() || query;
+}
+
+interface RuleHit {
+  lineNumber: number;
+  line: string;
+  context: string[];
+  section: string;
+}
+
+function ruleMatcher(terms: string, exact: boolean, ruleNumber?: string) {
+  if (exact) {
+    const phrase = terms.toLowerCase();
+    return (line: string) => line.toLowerCase().includes(phrase);
+  }
+  if (ruleNumber) {
+    // Include lettered subrules of 702.9 without selecting 702.90.
+    const number = ruleNumber.replace('.', String.raw`\.`);
+    const suffix = /[a-z]$/.test(number) ? String.raw`\b` : String.raw`(?!\d)`;
+    const pattern = new RegExp(String.raw`\b${number}${suffix}`, 'i');
+    return (line: string) => pattern.test(line);
+  }
+  const words = [...new Set(terms.split(/\s+/).filter(Boolean))];
+  const patterns = words.map(word => {
+    const boundary = WORD_START_PATTERN.test(word) ? String.raw`(?<![\p{L}\p{M}\p{N}_])` : '';
+    const literal = word.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+    return new RegExp(boundary + literal, 'iu');
+  });
+  return (line: string) => patterns.every(pattern => pattern.test(line));
+}
+
+// The contents repeats chapter headings. Glossary lists can also look like rules.
+class RulePosition {
+  region = 'Introduction';
+  private headings = 0;
+  private chapter = '';
+  private section = '';
+
+  advance(line: string) {
+    if (line === 'Contents') this.region = 'Contents';
+    else if (this.region === 'Contents' && line === '1. Game Concepts') {
+      this.headings++;
+      if (this.headings === 2) this.region = 'Rules';
+    } else if (this.region === 'Rules' && line === 'Glossary') this.region = 'Glossary';
+    else if (this.region === 'Glossary' && line === 'Credits') this.region = 'Credits';
+
+    if (this.region !== 'Rules') return;
+    const heading = /^(\d{1,3})\.\s/.exec(line)?.[1];
+    if (!heading) return;
+    if (heading.length === 3) this.section = heading;
+    else {
+      this.chapter = heading;
+      this.section = '';
+    }
+  }
+
+  includes(section?: string) {
+    return !section || (this.region === 'Rules' && (section === this.chapter || section === this.section));
+  }
+
+  label() {
+    if (this.region !== 'Rules') return this.region;
+    return this.section || this.chapter;
+  }
+}
+
+function ruleHit(lines: string[], index: number, radius: number, section: string): RuleHit {
+  const start = Math.max(0, index - radius);
+  const context = lines.slice(start, index + radius + 1)
+    .map((line, offset) => (start + offset === index ? '>>> ' : '    ') + line);
+  return { lineNumber: index + 1, line: lines[index], context, section };
+}
+
+const RESULT_LIMIT = 10;
+
+// Definitions and their subrules can appear after a full page of cross-references.
+class RuleResults {
+  readonly hits: RuleHit[] = [];
+  private preferredCount = 0;
+
+  constructor(private preferredNumber: string | undefined, private readonly subject?: string) {}
+
+  private priority(line: string) {
+    const prefix = /^(\d{3}(?:\.\d+[a-z]?)?)\.?\s/i.exec(line);
+    if (!prefix) return;
+    if (!this.preferredNumber && this.subject && line.slice(prefix[0].length).trimStart().toLowerCase() === this.subject) {
+      this.preferredNumber = prefix[1];
+    }
+    const number = prefix[1].toLowerCase();
+    if (number === this.preferredNumber) return 'definition';
+    if (number.replace(/[a-z]$/, '') === this.preferredNumber) return 'subrule';
+  }
+
+  add(lines: string[], index: number, radius: number, position: RulePosition) {
+    const priority = position.region === 'Rules' ? this.priority(lines[index]) : undefined;
+    if (!priority && this.hits.length >= RESULT_LIMIT) return;
+    if (priority === 'subrule' && this.preferredCount >= RESULT_LIMIT) return;
+    const hit = ruleHit(lines, index, radius, position.label());
+    if (!priority) {
+      this.hits.push(hit);
+      return;
+    }
+    this.hits.splice(priority === 'definition' ? 0 : this.preferredCount, 0, hit);
+    this.preferredCount++;
+    if (this.hits.length > RESULT_LIMIT) this.hits.pop();
+  }
 }
 
 /**
@@ -39,7 +146,7 @@ export class QueryRulesTool {
       section: {
         type: 'string',
         description: 'Specific rule section (e.g., "7" for Additional Rules)',
-        pattern: '^[1-9]\\d*$'
+        pattern: String.raw`^[1-9]\d*$`
       },
       context_lines: {
         type: 'integer',
@@ -83,7 +190,7 @@ export class QueryRulesTool {
     try {
       this.rulesContent = readFileSync(RULES_PATH, 'utf-8');
       this.rulesLines = this.rulesContent.split('\n');
-      this.rulesEffectiveDate = this.rulesContent.match(EFFECTIVE_DATE_PATTERN)?.[1] ?? null;
+      this.rulesEffectiveDate = EFFECTIVE_DATE_PATTERN.exec(this.rulesContent)?.[1] ?? null;
     } catch (error) {
       mcpLogger.warn({ operation: 'rules_load', error }, 'Could not load MTG rules file');
       this.rulesContent = null;
@@ -122,13 +229,13 @@ export class QueryRulesTool {
       throw new ValidationError(`Query cannot exceed ${MAX_QUERY_TERMS} distinct words`);
     }
 
-    if (params.section && (typeof params.section !== 'string' || !/^[1-9]\d*$/.test(params.section))) {
+    if (params.section !== undefined && (typeof params.section !== 'string' || !/^[1-9]\d*$/.test(params.section))) {
       throw new ValidationError('Section must be a positive number as string');
     }
 
     const contextLines = validateCount(params.context_lines, 'Context lines', this.inputSchema.properties.context_lines);
 
-    const exactMatch = params.exact_match ?? false;
+    const { exact_match: exactMatch = this.inputSchema.properties.exact_match.default } = params;
     if (typeof exactMatch !== 'boolean') {
       throw new ValidationError('Exact match must be a boolean');
     }
@@ -149,150 +256,25 @@ export class QueryRulesTool {
     section?: string;
     context_lines: number;
     exact_match: boolean;
-  }): Promise<{
-    results: Array<{
-      lineNumber: number;
-      line: string;
-      context: string[];
-      section: string;
-    }>;
-    totalMatches: number;
-  }> {
-    if (!this.rulesContent || this.rulesLines.length === 0) {
-      return { results: [], totalMatches: 0 };
-    }
-
-    const results: Array<{
-      lineNumber: number;
-      line: string;
-      context: string[];
-      section: string;
-    }> = [];
-    let totalMatches = 0;
+  }): Promise<{ results: RuleHit[]; totalMatches: number }> {
     const terms = params.exact_match ? params.query : ruleSearchTerms(params.query);
     const ruleNumber = /^(\d{3}(?:\.\d+[a-z]?)?)\.?$/i.exec(terms)?.[1].toLowerCase();
-    let preferredNumber = ruleNumber;
-    let preferredCount = 0;
-
-    // Create search pattern
-    let matches: (line: string) => boolean;
-    if (params.exact_match) {
-      // Exact phrase match, case insensitive
-      const phrase = params.query.toLowerCase();
-      matches = line => line.toLowerCase().includes(phrase);
-    } else if (ruleNumber) {
-      // A parent rule includes lettered subrules. 702.9 must not select 702.90.
-      const number = ruleNumber.replace('.', '\\.');
-      const pattern = new RegExp('\\b' + number + (/[a-z]$/.test(number) ? '\\b' : '(?!\\d)'), 'i');
-      matches = line => pattern.test(line);
-    } else {
-      // Each literal term scans the line once; avoid repeated suffix scans from
-      // unanchored lookaheads when a later term is absent.
-      const words = [...new Set(terms.split(/\s+/).filter(Boolean))];
-      const patterns = words.map(word => new RegExp(
-        `${WORD_START_PATTERN.test(word) ? '(?<![\\p{L}\\p{M}\\p{N}_])' : ''}${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`,
-        'iu'
-      ));
-      matches = line => patterns.every(pattern => pattern.test(line));
-    }
-
-    // Track the document region separately from numbered rules. The contents
-    // repeats chapter and section headings, while glossary definitions can
-    // contain numbered lists that are not rules sections.
-    let currentRegion: 'Introduction' | 'Contents' | 'Rules' | 'Glossary' | 'Credits' = 'Introduction';
-    let gameConceptsHeadingCount = 0;
-    let currentChapter = '';
-    let currentRuleSection = '';
-
+    const matches = ruleMatcher(terms, params.exact_match, ruleNumber);
+    const results = new RuleResults(ruleNumber, params.exact_match ? undefined : terms);
+    const position = new RulePosition();
+    let totalMatches = 0;
     for (let i = 0; i < this.rulesLines.length; i++) {
       if (i % 256 === 0) {
         await yieldToEventLoop();
         currentRequestSignal()?.throwIfAborted();
       }
       const line = this.rulesLines[i];
-
-      if (line === 'Contents') {
-        currentRegion = 'Contents';
-      } else if (currentRegion === 'Contents' && line === '1. Game Concepts') {
-        gameConceptsHeadingCount++;
-        if (gameConceptsHeadingCount === 2) {
-          currentRegion = 'Rules';
-        }
-      } else if (currentRegion === 'Rules' && line === 'Glossary') {
-        currentRegion = 'Glossary';
-      } else if (currentRegion === 'Glossary' && line === 'Credits') {
-        currentRegion = 'Credits';
-      }
-
-      if (currentRegion === 'Rules') {
-        const chapterMatch = line.match(/^(\d{1,2})\.\s/);
-        const ruleSectionMatch = line.match(/^(\d{3})\.\s/);
-        if (chapterMatch) {
-          currentChapter = chapterMatch[1];
-          currentRuleSection = '';
-        } else if (ruleSectionMatch) {
-          currentRuleSection = ruleSectionMatch[1];
-        }
-      }
-
-      // Skip if section filter is specified and doesn't match
-      const sectionMatches = params.section && (
-        currentRegion === 'Rules' && (
-          params.section === currentChapter ||
-          params.section === currentRuleSection
-        )
-      );
-      if (params.section && !sectionMatches) {
-        continue;
-      }
-
-      // Check if line matches search pattern
-      if (matches(line)) {
-        totalMatches++;
-        // References can fill the entire window before the rule itself appears.
-        const numbered = currentRegion === 'Rules' && line.match(/^(\d{3}(?:\.\d+[a-z]?)?)\.?\s+(.+)$/i);
-        if (numbered && !preferredNumber && !params.exact_match && numbered[2].toLowerCase() === terms) {
-          preferredNumber = numbered[1];
-        }
-        const number = numbered && numbered[1].toLowerCase();
-        const definition = number && number === preferredNumber;
-        const subrule = number && preferredNumber && number.replace(/[a-z]$/, '') === preferredNumber;
-        if (!definition && (!subrule || preferredCount >= 10) && results.length >= 10) {
-          continue;
-        }
-
-        // Get context lines
-        const contextStart = Math.max(0, i - params.context_lines);
-        const contextEnd = Math.min(this.rulesLines.length - 1, i + params.context_lines);
-        
-        const context: string[] = [];
-        for (let j = contextStart; j <= contextEnd; j++) {
-          const contextLine = this.rulesLines[j];
-          if (j === i) {
-            // Mark the matching line
-            context.push(`>>> ${contextLine}`);
-          } else {
-            context.push(`    ${contextLine}`);
-          }
-        }
-
-        const hit = {
-          lineNumber: i + 1,
-          line: line,
-          context: context,
-          section: currentRegion === 'Rules' ? currentRuleSection || currentChapter : currentRegion
-        };
-        if (definition || subrule) {
-          results.splice(definition ? 0 : preferredCount, 0, hit);
-          preferredCount++;
-          if (results.length > 10) results.pop();
-        } else {
-          results.push(hit);
-        }
-      }
+      position.advance(line);
+      if (!position.includes(params.section) || !matches(line)) continue;
+      totalMatches++;
+      results.add(this.rulesLines, i, params.context_lines, position);
     }
-
-    return { results, totalMatches };
+    return { results: results.hits, totalMatches };
   }
 
   async execute(args: unknown) {

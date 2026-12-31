@@ -110,6 +110,7 @@ export class ShowCardSearchTool {
         direction: "auto",
       });
       const cards = results.data.slice(0, params.limit).map(toWidgetCard);
+      const resultLabel = cards.length === 1 ? "result" : "results";
 
       return {
         structuredContent: {
@@ -123,7 +124,7 @@ export class ShowCardSearchTool {
             type: "text",
             text:
               cards.length > 0
-                ? `Showing ${cards.length} Scryfall card result${cards.length === 1 ? "" : "s"} for "${sanitizedQuery}".`
+                ? `Showing ${cards.length} Scryfall card ${resultLabel} for "${sanitizedQuery}".`
                 : `No Scryfall cards found for "${sanitizedQuery}".`,
           },
         ],
@@ -169,7 +170,7 @@ export class ShowCardSearchTool {
       throw new ValidationError("Query cannot be empty.");
     }
 
-    const limit = candidate.limit ?? 8;
+    const { limit = this.inputSchema.properties.limit.default } = candidate;
     if (!Number.isInteger(limit) || limit < 1 || limit > 24) {
       throw new ValidationError("Limit must be an integer between 1 and 24.");
     }

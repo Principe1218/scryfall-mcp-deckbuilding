@@ -1,3 +1,4 @@
+import type { ScryfallCard } from '../types/scryfall-api.js';
 import { defaultDeckSize } from '../utils/deck-size.js';
 import { ScryfallClient } from '../services/scryfall-client.js';
 import { validateCardIdentifier } from '../utils/validators.js';
@@ -45,10 +46,6 @@ export class BuildDeckPrompt {
     try {
       const cardIdentifier = args.card_identifier;
       const format = args.format?.trim().toLowerCase();
-      const budget = args.budget || 'mid-range';
-      const playstyle = args.playstyle || 'flexible';
-      const competitiveLevel = args.competitive_level || 'fnm';
-
       if (!cardIdentifier) {
         throw new ValidationError('card_identifier is required');
       }
@@ -70,12 +67,81 @@ export class BuildDeckPrompt {
         throw new ValidationError(`Card "${card.name}" is not legal in ${format} format (status: ${formatLegality})`);
       }
 
-      const formattedCard = formatCard(card);
-      const deckSize = defaultDeckSize(format);
-      const hasCommander = ['commander', 'brawl', 'standardbrawl'].includes(format);
+      return renderDeckGuide(card, format, formatLegality, args);
+    } catch (error) {
+      if (error instanceof ValidationError) {
+        throw error;
+      }
 
-      // Generate deck building prompt
-      const prompt = `# Deck Building Guide: ${formattedCard.name} in ${format.toUpperCase()}
+      if (error instanceof ScryfallAPIError || error instanceof RateLimitError) {
+        throw error;
+      }
+
+      throw new Error(`Failed to generate deck building prompt: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Gets example usage for this prompt
+   */
+  getExamples(): Array<{ description: string; arguments: Record<string, string> }> {
+    return [
+      {
+        description: 'Build a budget Modern deck around Lightning Bolt',
+        arguments: {
+          card_identifier: 'Lightning Bolt',
+          format: 'modern',
+          budget: 'budget',
+          playstyle: 'aggro',
+          competitive_level: 'fnm'
+        }
+      },
+      {
+        description: 'Tournament-level Standard deck around a specific card',
+        arguments: {
+          card_identifier: 'Teferi, Hero of Dominaria',
+          format: 'standard',
+          budget: 'high-end',
+          playstyle: 'control',
+          competitive_level: 'tournament'
+        }
+      },
+      {
+        description: 'Commander deck building guide',
+        arguments: {
+          card_identifier: 'Atraxa, Praetors\' Voice',
+          format: 'commander',
+          budget: 'mid-range',
+          playstyle: 'midrange',
+          competitive_level: 'casual'
+        }
+      }
+    ];
+  }
+}
+
+function brawlGuidance(format: string, colorless: boolean) {
+  if (format !== 'brawl' && format !== 'standardbrawl') return '';
+  return `
+## Brawl-Specific Considerations
+- Arena meta and digital considerations
+- Singleton deck construction constraints
+- Follow the commander's color identity.${colorless ? ' ' + COLORLESS_BRAWL_LANDS : ''}
+- Card pool: ${formatBrawlCardPool(format)}
+- Best-of-one gameplay optimization
+`;
+}
+
+function renderDeckGuide(card: ScryfallCard, format: string, formatLegality: string, args: Record<string, string>) {
+  const budget = args.budget || 'mid-range';
+  const playstyle = args.playstyle || 'flexible';
+  const competitiveLevel = args.competitive_level || 'fnm';
+
+  const formattedCard = formatCard(card);
+  const deckSize = defaultDeckSize(format);
+  const hasCommander = ['commander', 'brawl', 'standardbrawl'].includes(format);
+
+  return `# Deck Building Guide: ${formattedCard.name} in ${format.toUpperCase()}
 
 Build a competitive ${format} deck centered around the following card:
 
@@ -178,73 +244,15 @@ ${competitiveLevel === 'tournament' ? `
 
 ${format === 'commander' ? `
 ## Commander-Specific Considerations
+- Mark each commander under Commander, then use Deck for the mainboard. Never recommend cutting a commander or partner.
+- Check analyze_deck_composition for protected cards and the estimated bracket. Confirm ambiguous commanders before cuts.
 - Political implications and threat assessment
 - Multiplayer dynamics
 - Casual vs competitive builds
 - Social contract considerations
 ` : ''}
 
-${format === 'brawl' || format === 'standardbrawl' ? `
-## Brawl-Specific Considerations
-- Arena meta and digital considerations
-- Singleton deck construction constraints
-- Follow the commander's color identity.${formattedCard.color_identity?.length === 0 ? ' ' + COLORLESS_BRAWL_LANDS : ''}
-- Card pool: ${formatBrawlCardPool(format)}
-- Best-of-one gameplay optimization
-` : ''}
+${brawlGuidance(format, formattedCard.color_identity?.length === 0)}
 
 Please structure the guide with clear sections and provide actionable advice for deck builders at the ${competitiveLevel} level.`;
-
-      return prompt;
-
-    } catch (error) {
-      if (error instanceof ValidationError) {
-        throw error;
-      }
-
-      if (error instanceof ScryfallAPIError || error instanceof RateLimitError) {
-        throw error;
-      }
-
-      throw new Error(`Failed to generate deck building prompt: ${error instanceof Error ? error.message : 'Unknown error'}`);
-    }
-  }
-
-  /**
-   * Gets example usage for this prompt
-   */
-  getExamples(): Array<{ description: string; arguments: Record<string, string> }> {
-    return [
-      {
-        description: 'Build a budget Modern deck around Lightning Bolt',
-        arguments: {
-          card_identifier: 'Lightning Bolt',
-          format: 'modern',
-          budget: 'budget',
-          playstyle: 'aggro',
-          competitive_level: 'fnm'
-        }
-      },
-      {
-        description: 'Tournament-level Standard deck around a specific card',
-        arguments: {
-          card_identifier: 'Teferi, Hero of Dominaria',
-          format: 'standard',
-          budget: 'high-end',
-          playstyle: 'control',
-          competitive_level: 'tournament'
-        }
-      },
-      {
-        description: 'Commander deck building guide',
-        arguments: {
-          card_identifier: 'Atraxa, Praetors\' Voice',
-          format: 'commander',
-          budget: 'mid-range',
-          playstyle: 'midrange',
-          competitive_level: 'casual'
-        }
-      }
-    ];
-  }
 }

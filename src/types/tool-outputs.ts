@@ -169,6 +169,7 @@ const optionalScore = { type: ['integer', 'null'], minimum: 0, maximum: 100 };
 const grade = recordOf({ score: optionalScore, reason: text });
 const bracketSignal = recordOf({ name: text, quantity: integer, reason: text });
 const commanderBracket = recordOf({
+  classification: recordOf({ bracket: { type: 'integer', minimum: 1, maximum: 5 }, label: text }),
   floor: { type: 'integer', minimum: 1, maximum: 5 }, label: text, provisional: flag, guidance: text, denial_guide: text,
   game_changers: arrayOf(recordOf({ name: text, quantity: integer, permanent_fast_mana: flag })),
   mass_land_denial: arrayOf(bracketSignal), extra_turns: arrayOf(bracketSignal), reasons: strings,
@@ -204,6 +205,7 @@ export const deckOutput = recordOf({
     owned: integer, missing: integer, unresolved: integer, unpriced: integer, complete: flag, owned_only: flag,
     known_usd: { type: ['number', 'null'] }, items: arrayOf(collectionRow), purchases: arrayOf(collectionRow), notes: strings,
   }),
+  commanders: recordOf({ confirmed: flag, names: strings, candidates: strings, protected_cards: strings, guidance: text }),
   ...deckFields, format: text, strategy: text, commander_bracket: commanderBracket,
   mana_sources: manaSources,
   land_estimate: recordOf({ ...commanderEstimate.properties, dedicated_lands: integer }),
