@@ -54,5 +54,5 @@ Download the English Comprehensive Rules text from the [Wizards rules page](http
 
 - Update `README.md` when setup, usage, or exposed capabilities change.
 - For AI-assisted work, start with [AGENTS.md](AGENTS.md) and [REPOSITORY.md](REPOSITORY.md).
-  The [engineering rules](agent-rules/) are shared with all contributors.
+  The [engineering rules](.agent-standards/agent-rules/) are shared with all contributors.
 - Keep personal assistant settings, private notes and internal planning artifacts out of the repository.
